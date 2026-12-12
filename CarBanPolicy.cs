@@ -347,7 +347,7 @@ namespace CarBanPolicy
                 BanPrivateCars, ShopJobs3, IndustryCap3, OfficeEnabled, ResidentialEnabled,
                 MaxRadii, NoUtilities, NoGarbage, NoPollution, NoCrime, NoDeath,
                 BuildingAnarchy, VehicleNoCollision, NoFire, AutoBulldoze, UnlockEverything,
-                RoadNoLimit, RandomCitizens, NoCitizenDeath
+                RoadNoLimit, RandomCitizens, NoCitizenDeath, PropTreeFree
             };
             foreach (var b in all)
             {
@@ -506,15 +506,20 @@ namespace CarBanPolicy
 
                 // 车辆无碰撞
                 var collPre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("VehicleCollisionPrefix", BindingFlags.Static | BindingFlags.NonPublic));
-                var collBase = typeof(CarAI).GetMethod("DisableCollisionCheck", flags);
-                if (collBase != null)
+                int collCount = 0;
+                foreach (var cm in typeof(CarAI).GetMethods(flags))
                 {
-                    harmony.Patch(collBase, collPre, null);
+                    if (cm.ReturnType != typeof(bool))
+                    {
+                        continue;
+                    }
+                    if (cm.Name == "DisableCollisionCheck" || cm.Name == "CheckOverlap")
+                    {
+                        harmony.Patch(cm, collPre, null);
+                        collCount++;
+                    }
                 }
-                else
-                {
-                    Debug.LogWarning("[CarBanPolicy] 未找到 CarAI.DisableCollisionCheck。");
-                }
+                Debug.Log("[CarBanPolicy] 车辆无碰撞补丁挂钩 " + collCount + " 个方法。");
 
                 // 市民：学历随机化 + 不死亡
                 var createPost = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("CreateCitizenPostfix", BindingFlags.Static | BindingFlags.NonPublic));
