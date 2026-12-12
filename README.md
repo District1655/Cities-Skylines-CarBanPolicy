@@ -33,6 +33,8 @@
 - 无犯罪 / 无尸体：每 2 秒清扫建筑上的犯罪堆积、垃圾堆积、尸体与水电问题计时器
 - 无火灾：`m_fireHazard` 归零
 - 自动拆除：废弃 / 烧毁 / 倒塌 / 被淹 的建筑每 2 秒释放
+- 无服务需求：每 2 秒清空建筑 `m_problems` 与缺货/缺买家/缺工人/缺服务/税/健康 等问题计时器，商店"无货/无买家"、工业"无工人"、办公"缺服务" 等报警与废弃全部消除
+- 需求常满：前缀拦截 `DemandWrapper.OnCalculateResidential/Commercial/WorkplaceDemand`，把 RCI 需求顶到 100，住宅/商业/办公/工业随时可划区生长，不受需求条限制
 
 ### 建造与钱
 - 建筑放置无碰撞（`BuildingAI.IgnoreBuildingCollision` 前缀）

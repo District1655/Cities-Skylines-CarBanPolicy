@@ -25,6 +25,8 @@ namespace CarBanPolicy
         internal const string KEY_NOPOLL = "CarBanPolicy_NoPollution";
         internal const string KEY_NOCRIME = "CarBanPolicy_NoCrime";
         internal const string KEY_NODEATH = "CarBanPolicy_NoDeath";
+        internal const string KEY_NOPROB = "CarBanPolicy_NoServiceProblems";
+        internal const string KEY_FULLDEMAND = "CarBanPolicy_FullDemand";
         internal const string KEY_BANARCHY = "CarBanPolicy_BuildingAnarchy";
         internal const string KEY_NOCOLL = "CarBanPolicy_VehicleNoCollision";
         internal const string KEY_VCAP = "CarBanPolicy_VehicleCapacity";
@@ -61,6 +63,8 @@ namespace CarBanPolicy
         internal static SavedBool NoPollution;
         internal static SavedBool NoCrime;
         internal static SavedBool NoDeath;
+        internal static SavedBool NoServiceProblems;
+        internal static SavedBool FullDemand;
         internal static SavedBool BuildingAnarchy;
         internal static SavedBool VehicleNoCollision;
         internal static SavedInt VehicleCapacity;
@@ -124,6 +128,8 @@ namespace CarBanPolicy
             NoPollution = new SavedBool(KEY_NOPOLL, Settings.gameSettingsFile, false, true);
             NoCrime = new SavedBool(KEY_NOCRIME, Settings.gameSettingsFile, false, true);
             NoDeath = new SavedBool(KEY_NODEATH, Settings.gameSettingsFile, false, true);
+            NoServiceProblems = new SavedBool(KEY_NOPROB, Settings.gameSettingsFile, false, true);
+            FullDemand = new SavedBool(KEY_FULLDEMAND, Settings.gameSettingsFile, false, true);
             BuildingAnarchy = new SavedBool(KEY_BANARCHY, Settings.gameSettingsFile, false, true);
             VehicleNoCollision = new SavedBool(KEY_NOCOLL, Settings.gameSettingsFile, false, true);
             VehicleCapacity = new SavedInt(KEY_VCAP, Settings.gameSettingsFile, 0, true);
@@ -259,6 +265,16 @@ namespace CarBanPolicy
             {
                 NoCrime.value = v;
                 NoDeath.value = v;
+            });
+            clean.AddCheckbox("无服务需求：商店无货/无买家/无工人/缺服务 等报警全清，不废弃", NoServiceProblems.value, delegate(bool v)
+            {
+                NoServiceProblems.value = v;
+                Debug.Log("[CarBanPolicy] 无服务需求 = " + v);
+            });
+            clean.AddCheckbox("需求常满：住宅/商业/办公工业 RCI 需求顶满，随时可划区生长", FullDemand.value, delegate(bool v)
+            {
+                FullDemand.value = v;
+                Debug.Log("[CarBanPolicy] 需求常满 = " + v);
             });
 
             UIHelperBase radius = helper.AddGroup("⑫ 覆盖范围");
@@ -405,7 +421,7 @@ namespace CarBanPolicy
                 BanPrivateCars, ShopJobs3, IndustryCap3, OfficeEnabled, ResidentialEnabled,
                 MaxRadii, NoUtilities, NoGarbage, NoPollution, NoCrime, NoDeath,
                 BuildingAnarchy, VehicleNoCollision, NoFire, AutoBulldoze, UnlockEverything,
-                RoadNoLimit, RandomCitizens, NoCitizenDeath, PropTreeFree
+                RoadNoLimit, RandomCitizens, NoCitizenDeath, PropTreeFree, NoServiceProblems, FullDemand
             };
             foreach (var b in all)
             {
@@ -729,9 +745,24 @@ namespace CarBanPolicy
                     Debug.LogWarning("[CarBanPolicy] TM:PE 兜底补丁跳过: " + e.Message);
                 }
 
+                // 需求常满：把住宅/商业/办公工业三类需求计算直接顶到满值。
+                int demandPatched = 0;
+                var demandPre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("FullDemandPrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                string[] demandMethods = { "OnCalculateResidentialDemand", "OnCalculateCommercialDemand", "OnCalculateWorkplaceDemand" };
+                foreach (string dn in demandMethods)
+                {
+                    MethodInfo dm = typeof(DemandWrapper).GetMethod(dn, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    if (dm != null)
+                    {
+                        harmony.Patch(dm, demandPre, null);
+                        demandPatched++;
+                    }
+                }
+                Debug.Log("[CarBanPolicy] 需求常满补丁挂钩 " + demandPatched + " 个方法（应为 3）。");
+
                 s_infoField = FindInfoField();
                 s_patched = true;
-                Debug.Log("[CarBanPolicy] v1.8 补丁已应用。");
+                Debug.Log("[CarBanPolicy] v1.9 补丁已应用。");
             }
             catch (Exception e)
             {
@@ -887,6 +918,17 @@ namespace CarBanPolicy
                 Debug.LogWarning("[CarBanPolicy] 拦截到 TM:PE 帧异常并已吞掉（不影响存档）: " + __exception.Message);
             }
             return null;
+        }
+
+        // 需求常满：三类需求计算入口直接把 demand 顶到 100 并跳过原计算。
+        private static bool FullDemandPrefix(ref int demand)
+        {
+            if (FullDemand != null && FullDemand.value)
+            {
+                demand = 100;
+                return false;
+            }
+            return true;
         }
 
         private static bool BuildingAnarchyPrefix(ref bool __result)
@@ -1436,7 +1478,8 @@ namespace CarBanPolicy
                 bool noGarbage = CarBanPolicyMod.NoGarbage != null && CarBanPolicyMod.NoGarbage.value;
                 bool noUtil = CarBanPolicyMod.NoUtilities != null && CarBanPolicyMod.NoUtilities.value;
                 bool autoBull = CarBanPolicyMod.AutoBulldoze != null && CarBanPolicyMod.AutoBulldoze.value;
-                if (!noCrime && !noDeath && !noGarbage && !noUtil && !autoBull)
+                bool noProb = CarBanPolicyMod.NoServiceProblems != null && CarBanPolicyMod.NoServiceProblems.value;
+                if (!noCrime && !noDeath && !noGarbage && !noUtil && !autoBull && !noProb)
                 {
                     return;
                 }
@@ -1475,6 +1518,18 @@ namespace CarBanPolicy
                         buf[i].m_waterBuffer = 255;
                         buf[i].m_electricityBuffer = 255;
                         buf[i].m_sewageBuffer = 0;
+                    }
+                    if (noProb)
+                    {
+                        // 清空问题标记与各类"缺货/缺买家/缺工人/缺服务"计时，建筑不再报警/废弃。
+                        buf[i].m_problems = default(Notification.ProblemStruct);
+                        buf[i].m_workerProblemTimer = 0;
+                        buf[i].m_incomingProblemTimer = 0;
+                        buf[i].m_outgoingProblemTimer = 0;
+                        buf[i].m_serviceProblemTimer = 0;
+                        buf[i].m_healthProblemTimer = 0;
+                        buf[i].m_taxProblemTimer = 0;
+                        buf[i].m_majorProblemTimer = 0;
                     }
                 }
             }
