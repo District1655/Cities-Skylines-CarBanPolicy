@@ -75,6 +75,22 @@ pwsh -File .\build.ps1 -GameDir "D:\Steam\steamapps\common\Cities_Skylines"
 - 车辆无碰撞的返回值语义（`DisableCollisionCheck` 返回 true = 关闭检测）为推断，若失效需翻转。
 - 岗位 / 户数改动对已有建筑要等重建或升级才重算；其余开关即时生效。
 
+## 致谢
+
+这个模组不是凭空长出来的，功能设计、实现方式、兼容处理都站在下面这些作者的肩上：
+
+- **[Cities Harmony](https://steamcommunity.com/sharedfiles/filedetails/?id=2040656402)（boformer）** — 所有补丁的底座，没有它这些 mod 都跑不起来。
+- **[81 Tiles 2](https://steamcommunity.com/sharedfiles/filedetails/?id=2862121823)** — 81 格解锁，以及「免水管 / 电力走道路」的思路来源。
+- **[Game Anarchy](https://steamcommunity.com/sharedfiles/filedetails/?id=2781804786)** — 垃圾 / 尸体 / 犯罪 / 污染 / 噪音 / 加钱 / 无火 / 解锁这一整套开关的对照参考。
+- **[Collision Be Gone](https://steamcommunity.com/sharedfiles/filedetails/?id=2805662000)** — 车辆无碰撞的做法参考。
+- **[Network Anarchy](https://steamcommunity.com/sharedfiles/filedetails/?id=2862881785)** — 道路与建筑放置无碰撞的做法参考。
+- **[Advanced Vehicle Options](https://steamcommunity.com/sharedfiles/filedetails/?id=1548831935)** — 车速与载客量的编辑方式参考。
+- **[Electric Roads](https://steamcommunity.com/sharedfiles/filedetails/?id=1689984220)** — 道路输电的实现思路。
+- **[TM:PE](https://steamcommunity.com/sharedfiles/filedetails/?id=1637663252) / [Realistic Population Revisited](https://steamcommunity.com/sharedfiles/filedetails/?id=2025147082)** — 分别管交通与人口，本模组刻意与它们对齐、不抢逻辑。
+- **[MoveIt](https://steamcommunity.com/sharedfiles/filedetails/?id=1619685021)、[Find It!](https://steamcommunity.com/sharedfiles/filedetails/?id=2133885971)、[Loading Screen Mod Revisited](https://steamcommunity.com/sharedfiles/filedetails/?id=2858591409)、[Transfer Manager CE](https://steamcommunity.com/sharedfiles/filedetails/?id=2804719780)、[IPT Essentials](https://steamcommunity.com/sharedfiles/filedetails/?id=3714961481)、[Precision Engineering](https://steamcommunity.com/sharedfiles/filedetails/?id=445589127)** — 日常建城和排障少不了的伙伴。
+
+如果上面某位作者觉得这里的致谢方式不合适，或者不希望自己的实现被参考，说一声我就改。
+
 ## 日志
 
 游戏日志（`Cities_Data\output_log.txt`）里搜 `[CarBanPolicy]`。

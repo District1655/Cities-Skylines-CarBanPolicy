@@ -271,6 +271,17 @@ namespace CarBanPolicy
                 }
             });
 
+            UIHelperBase thanks = helper.AddGroup("致谢 —— 本模组的思路与兼容性来自这些模组作者");
+            thanks.AddGroup("Cities Harmony（boformer）：所有补丁的底座，没有它这些 mod 都跑不起来。");
+            thanks.AddGroup("81 Tiles 2：81 格，以及「免水管 / 电力走道路」的思路来源。");
+            thanks.AddGroup("Game Anarchy：垃圾 / 尸体 / 犯罪 / 污染 / 噪音 / 加钱 / 无火 / 解锁这一整套开关的对照参考。");
+            thanks.AddGroup("Collision Be Gone：车辆无碰撞的做法参考。");
+            thanks.AddGroup("Network Anarchy：道路与建筑放置无碰撞的做法参考。");
+            thanks.AddGroup("Advanced Vehicle Options：车速与载客量的编辑方式参考。");
+            thanks.AddGroup("Electric Roads：道路输电的实现思路。");
+            thanks.AddGroup("TM:PE、Realistic Population Revisited：分别管交通与人口，本模组刻意与它们对齐、不抢逻辑。");
+            thanks.AddGroup("MoveIt、Find It!、Loading Screen Mod Revisited、Transfer Manager CE、IPT Essentials、Precision Engineering：日常建城和排障少不了的伙伴。");
+
             helper.AddGroup("说明：全部改动即时生效，无需重载城市；岗位/户数改动对已有建筑要等它重建或升级才重算。日志关键字 [CarBanPolicy]。");
         }
 
