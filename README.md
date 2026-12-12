@@ -42,6 +42,7 @@
 - 一键全部开启 / 一键全部关闭
 - 解锁全部里程碑 / 独特建筑 / 渔业 / 酒店
 - **所有道路不限速**：改每个道路预制体所有车道的 `NetInfo.Lane.m_speedLimit` 与 `m_averageVehicleLaneSpeed`，数值可调（1.0 ≈ 50km/h，默认 5.0）
+- **摆件 / 树木放置无碰撞**：前缀拦截 `PropTool/TreeTool.CheckPlacementErrors`（返回 None）与 `PropInstance/TreeInstance.CheckOverlap`（返回 false），可随意叠放树木摆件
 
 ### 市民（接手 Lifecycle Rebalance Revisited 的部分功能）
 - **学历随机化**：在 `CitizenManager.CreateCitizen` 之后按年龄随机分配学历（20 岁以下必定无学历，成年后 40/30/20/10 分布在无/一级/二级/三级）

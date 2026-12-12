@@ -42,6 +42,7 @@ namespace CarBanPolicy
         internal const string KEY_ROADSPD_VAL = "CarBanPolicy_RoadSpeed";
         internal const string KEY_RANDCIT = "CarBanPolicy_RandomCitizens";
         internal const string KEY_NOCITDEATH = "CarBanPolicy_NoCitizenDeath";
+        internal const string KEY_PROPTREE_FREE = "CarBanPolicy_PropTreeFree";
 
         internal static SavedBool BanPrivateCars;
         internal static SavedBool ShopJobs3;
@@ -73,6 +74,7 @@ namespace CarBanPolicy
         internal static SavedInt RoadSpeed;
         internal static SavedBool RandomCitizens;
         internal static SavedBool NoCitizenDeath;
+        internal static SavedBool PropTreeFree;
 
         private const int VALUE_MAX = 50000;
         private const float RADIUS_MAX = 2000f;
@@ -131,6 +133,7 @@ namespace CarBanPolicy
             RoadSpeed = new SavedInt(KEY_ROADSPD_VAL, Settings.gameSettingsFile, 50, true);
             RandomCitizens = new SavedBool(KEY_RANDCIT, Settings.gameSettingsFile, false, true);
             NoCitizenDeath = new SavedBool(KEY_NOCITDEATH, Settings.gameSettingsFile, false, true);
+            PropTreeFree = new SavedBool(KEY_PROPTREE_FREE, Settings.gameSettingsFile, false, true);
         }
 
         public string Name
@@ -314,6 +317,14 @@ namespace CarBanPolicy
                 Debug.Log("[CarBanPolicy] 市民不死亡 = " + v);
             });
             citizens.AddGroup("说明：原模组的“改变上下班出行方式”没有搬——那部分和 TM:PE 冲突，会刷 NullReferenceException，正是上次日志爆掉的原因。");
+
+            UIHelperBase propTree = helper.AddGroup("⑳ 摆件与树木（接手 Prop Control / Tree Control 的无碰撞部分）");
+            propTree.AddCheckbox("摆件 / 树木放置无碰撞（不检查碰撞与间距，可随意叠放）", PropTreeFree.value, delegate(bool v)
+            {
+                PropTreeFree.value = v;
+                Debug.Log("[CarBanPolicy] 摆件与树木无碰撞 = " + v);
+            });
+            propTree.AddGroup("说明：这两个模组还有“摆件/树木属性自定义、随机旋转缩放到工具条上”的功能，属于编辑器 UI，没有搬。");
 
             UIHelperBase thanks = helper.AddGroup("致谢 —— 本模组的思路与兼容性来自这些模组作者");
             thanks.AddGroup("Cities Harmony（boformer）：所有补丁的底座，没有它这些 mod 都跑不起来。");
@@ -529,6 +540,25 @@ namespace CarBanPolicy
                     Debug.LogWarning("[CarBanPolicy] 未找到 ResidentAI.Die，市民不死亡不可用。");
                 }
 
+                var freePre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("PlacementFreePrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                var overlapPre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("OverlapPrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                foreach (var tt in new[] { typeof(PropTool), typeof(TreeTool) })
+                {
+                    var check = tt.GetMethod("CheckPlacementErrors", flags);
+                    if (check != null)
+                    {
+                        harmony.Patch(check, freePre, null);
+                    }
+                }
+                foreach (var tt in new[] { typeof(PropInstance), typeof(TreeInstance) })
+                {
+                    var ov = tt.GetMethod("CheckOverlap", flags);
+                    if (ov != null)
+                    {
+                        harmony.Patch(ov, overlapPre, null);
+                    }
+                }
+
                 s_infoField = FindInfoField();
                 s_patched = true;
                 Debug.Log("[CarBanPolicy] v1.6 补丁已应用。");
@@ -570,6 +600,26 @@ namespace CarBanPolicy
         private static bool DiePrefix()
         {
             return !(NoCitizenDeath != null && NoCitizenDeath.value);
+        }
+
+        private static bool PlacementFreePrefix(ref ToolBase.ToolErrors __result)
+        {
+            if (PropTreeFree != null && PropTreeFree.value)
+            {
+                __result = ToolBase.ToolErrors.None;
+                return false;
+            }
+            return true;
+        }
+
+        private static bool OverlapPrefix(ref bool __result)
+        {
+            if (PropTreeFree != null && PropTreeFree.value)
+            {
+                __result = false;
+                return false;
+            }
+            return true;
         }
 
         private static bool BuildingAnarchyPrefix(ref bool __result)
