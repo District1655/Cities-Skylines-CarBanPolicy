@@ -43,6 +43,10 @@ namespace CarBanPolicy
         internal const string KEY_RANDCIT = "CarBanPolicy_RandomCitizens";
         internal const string KEY_NOCITDEATH = "CarBanPolicy_NoCitizenDeath";
         internal const string KEY_PROPTREE_FREE = "CarBanPolicy_PropTreeFree";
+        internal const string KEY_TAX_RES = "CarBanPolicy_TaxResidential";
+        internal const string KEY_TAX_COM = "CarBanPolicy_TaxCommercial";
+        internal const string KEY_TAX_IND = "CarBanPolicy_TaxIndustrial";
+        internal const string KEY_TAX_OFF = "CarBanPolicy_TaxOffice";
 
         internal static SavedBool BanPrivateCars;
         internal static SavedBool ShopJobs3;
@@ -75,6 +79,10 @@ namespace CarBanPolicy
         internal static SavedBool RandomCitizens;
         internal static SavedBool NoCitizenDeath;
         internal static SavedBool PropTreeFree;
+        internal static SavedInt TaxResidential;
+        internal static SavedInt TaxCommercial;
+        internal static SavedInt TaxIndustrial;
+        internal static SavedInt TaxOffice;
 
         private const int VALUE_MAX = 50000;
         private const float RADIUS_MAX = 2000f;
@@ -134,6 +142,10 @@ namespace CarBanPolicy
             RandomCitizens = new SavedBool(KEY_RANDCIT, Settings.gameSettingsFile, false, true);
             NoCitizenDeath = new SavedBool(KEY_NOCITDEATH, Settings.gameSettingsFile, false, true);
             PropTreeFree = new SavedBool(KEY_PROPTREE_FREE, Settings.gameSettingsFile, false, true);
+            TaxResidential = new SavedInt(KEY_TAX_RES, Settings.gameSettingsFile, 100, true);
+            TaxCommercial = new SavedInt(KEY_TAX_COM, Settings.gameSettingsFile, 100, true);
+            TaxIndustrial = new SavedInt(KEY_TAX_IND, Settings.gameSettingsFile, 100, true);
+            TaxOffice = new SavedInt(KEY_TAX_OFF, Settings.gameSettingsFile, 100, true);
         }
 
         public string Name
@@ -267,6 +279,7 @@ namespace CarBanPolicy
             money.AddButton("加 10 万", delegate { AddMoney(100000); });
             money.AddButton("加 100 万", delegate { AddMoney(1000000); });
             money.AddButton("加 10 亿", delegate { AddMoney(1000000000); });
+            money.AddGroup("快捷键：游戏里按 F2 直接加 100 万，按 F3 加 1000 万（不用开设置页）。");
 
             UIHelperBase misc = helper.AddGroup("⑰ 其它");
             misc.AddCheckbox("无火灾：建筑起火概率归零", NoFire.value, delegate(bool v)
@@ -325,6 +338,45 @@ namespace CarBanPolicy
                 Debug.Log("[CarBanPolicy] 摆件与树木无碰撞 = " + v);
             });
             propTree.AddGroup("说明：这两个模组还有“摆件/树木属性自定义、随机旋转缩放到工具条上”的功能，属于编辑器 UI，没有搬。");
+
+            UIHelperBase tax = helper.AddGroup("㉑ 区域收入倍率（100 = 原版；200 = 该区交上来的钱翻倍）");
+            tax.AddTextfield("住宅区收入倍率（%）", TaxResidential.value.ToString(), delegate(string s)
+            {
+                int n;
+                if (int.TryParse(s, out n))
+                {
+                    TaxResidential.value = Mathf.Clamp(n, 0, 1000);
+                    Debug.Log("[CarBanPolicy] 住宅收入倍率 = " + TaxResidential.value + "%");
+                }
+            });
+            tax.AddTextfield("商业区收入倍率（%）", TaxCommercial.value.ToString(), delegate(string s)
+            {
+                int n;
+                if (int.TryParse(s, out n))
+                {
+                    TaxCommercial.value = Mathf.Clamp(n, 0, 1000);
+                    Debug.Log("[CarBanPolicy] 商业收入倍率 = " + TaxCommercial.value + "%");
+                }
+            });
+            tax.AddTextfield("工业区收入倍率（%）", TaxIndustrial.value.ToString(), delegate(string s)
+            {
+                int n;
+                if (int.TryParse(s, out n))
+                {
+                    TaxIndustrial.value = Mathf.Clamp(n, 0, 1000);
+                    Debug.Log("[CarBanPolicy] 工业收入倍率 = " + TaxIndustrial.value + "%");
+                }
+            });
+            tax.AddTextfield("办公区收入倍率（%）", TaxOffice.value.ToString(), delegate(string s)
+            {
+                int n;
+                if (int.TryParse(s, out n))
+                {
+                    TaxOffice.value = Mathf.Clamp(n, 0, 1000);
+                    Debug.Log("[CarBanPolicy] 办公收入倍率 = " + TaxOffice.value + "%");
+                }
+            });
+            tax.AddGroup("说明：这是放大“实际收到的税金”，不是改税率滑条——不会触发居民/商户的“税太高”抱怨，面板上的税率也还是原样。");
 
             UIHelperBase thanks = helper.AddGroup("致谢 —— 本模组的思路与兼容性来自这些模组作者");
             thanks.AddGroup("Cities Harmony（boformer）：所有补丁的底座，没有它这些 mod 都跑不起来。");
@@ -566,9 +618,40 @@ namespace CarBanPolicy
                     }
                 }
 
+                // 区域收入倍率：拦 EconomyManager.AddResource 里带区域信息的税金入账
+                var taxItemPre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("TaxIncomeItemPrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                var taxSvcPre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("TaxIncomeServicePrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                int taxHooks = 0;
+                foreach (var am in typeof(EconomyManager).GetMethods(vehFlags))
+                {
+                    if (am.Name != "AddResource")
+                    {
+                        continue;
+                    }
+                    var ps = am.GetParameters();
+                    try
+                    {
+                        if (Array.Exists(ps, p => p.ParameterType == typeof(ItemClass.Service)))
+                        {
+                            harmony.Patch(am, taxSvcPre, null);
+                            taxHooks++;
+                        }
+                        else if (Array.Exists(ps, p => p.ParameterType == typeof(ItemClass)))
+                        {
+                            harmony.Patch(am, taxItemPre, null);
+                            taxHooks++;
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogWarning("[CarBanPolicy] 挂 AddResource 失败: " + e.Message);
+                    }
+                }
+                Debug.Log("[CarBanPolicy] 收入倍率补丁挂钩 " + taxHooks + " 个方法。");
+
                 s_infoField = FindInfoField();
                 s_patched = true;
-                Debug.Log("[CarBanPolicy] v1.6 补丁已应用。");
+                Debug.Log("[CarBanPolicy] v1.8 补丁已应用。");
             }
             catch (Exception e)
             {
@@ -617,6 +700,55 @@ namespace CarBanPolicy
                 return false;
             }
             return true;
+        }
+
+        private static int PercentOf(ItemClass.Service service)
+        {
+            if (TaxResidential == null)
+            {
+                return 100;
+            }
+            switch (service)
+            {
+                case ItemClass.Service.Residential:
+                    return TaxResidential.value;
+                case ItemClass.Service.Commercial:
+                    return TaxCommercial.value;
+                case ItemClass.Service.Industrial:
+                    return TaxIndustrial.value;
+                case ItemClass.Service.Office:
+                    return TaxOffice.value;
+                default:
+                    return 100;
+            }
+        }
+
+        private static void TaxIncomeItemPrefix(EconomyManager.Resource resource, ref int amount, ItemClass itemClass)
+        {
+            if (resource != EconomyManager.Resource.PublicIncome || amount <= 0 || itemClass == null)
+            {
+                return;
+            }
+            int pct = PercentOf(itemClass.m_service);
+            if (pct == 100)
+            {
+                return;
+            }
+            amount = (int)((long)amount * pct / 100L);
+        }
+
+        private static void TaxIncomeServicePrefix(EconomyManager.Resource resource, ref int amount, ItemClass.Service service)
+        {
+            if (resource != EconomyManager.Resource.PublicIncome || amount <= 0)
+            {
+                return;
+            }
+            int pct = PercentOf(service);
+            if (pct == 100)
+            {
+                return;
+            }
+            amount = (int)((long)amount * pct / 100L);
         }
 
         private static bool BuildingAnarchyPrefix(ref bool __result)
@@ -1028,6 +1160,14 @@ namespace CarBanPolicy
 
         private void Update()
         {
+            if (Input.GetKeyDown(KeyCode.F2))
+            {
+                CarBanPolicyMod.AddMoney(1000000);
+            }
+            if (Input.GetKeyDown(KeyCode.F3))
+            {
+                CarBanPolicyMod.AddMoney(10000000);
+            }
             if (CarBanPolicyMod.s_unlockPending)
             {
                 CarBanPolicyMod.s_unlockPending = false;

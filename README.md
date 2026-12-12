@@ -38,7 +38,8 @@
 - 建筑放置无碰撞（`BuildingAI.IgnoreBuildingCollision` 前缀）
 - 车辆无碰撞（`CarAI.DisableCollisionCheck` 前缀）
 - 覆盖范围最大化：学校 / 医院 / 警察 / 消防 / 殡葬 / 图书馆 / 维护 / 邮政，半径 2000
-- 加钱按钮：+10 万 / +100 万 / +10 亿（`EconomyManager.AddResource`）
+- 加钱按钮：+10 万 / +100 万 / +10 亿（`EconomyManager.AddResource`），另有快捷键 **F2 加 100 万、F3 加 1000 万**
+- **区域收入倍率**：住宅 / 商业 / 工业 / 办公 四类分别设百分比（100 = 原版，200 = 翻倍），拦 `EconomyManager.AddResource(PublicIncome, ...)` 放大实收税金，不动税率滑条、不触发高税抱怨
 - 一键全部开启 / 一键全部关闭
 - 解锁全部里程碑 / 独特建筑 / 渔业 / 酒店
 - **所有道路不限速**：改每个道路预制体所有车道的 `NetInfo.Lane.m_speedLimit` 与 `m_averageVehicleLaneSpeed`，数值可调（1.0 ≈ 50km/h，默认 5.0）
