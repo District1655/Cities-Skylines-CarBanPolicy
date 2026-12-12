@@ -250,7 +250,7 @@ namespace CarBanPolicy
                 }
             });
 
-            UIHelperBase speed = helper.AddGroup("⑨-⑬ 车速（按车辆大类，填 0 = 不改；单位是游戏内部速度，私家车默认约 2.0，可填小数如 3.5）");
+            UIHelperBase speed = helper.AddGroup("⑨-⑬ 车速倍率（按车辆大类；0 = 恢复原速，1 = 原速，3 = 3 倍速，0.5 = 半速；以游戏原速为基准缩放）");
             speed.AddTextfield("私家车（含出租车）", SpeedText(SpeedCar), delegate(string s) { SetSpeed(SpeedCar, s); });
             speed.AddTextfield("公共交通（公交/电车/地铁/火车/客船/客机）", SpeedText(SpeedPT), delegate(string s) { SetSpeed(SpeedPT, s); });
             speed.AddTextfield("特种车辆（警车/救护/消防/灵车/环卫/维护/灾难）", SpeedText(SpeedService), delegate(string s) { SetSpeed(SpeedService, s); });
@@ -1202,10 +1202,15 @@ namespace CarBanPolicy
                     {
                         SetNum(vinfo.m_vehicleAI, "m_passengerCapacity", VehicleCapacity.value);
                     }
-                    float spd = SpeedFor(vinfo);
-                    if (spd > 0f)
+                    float mult = SpeedFor(vinfo);
+                    if (mult > 0f)
                     {
-                        SetNum(vinfo, "m_maxSpeed", spd);
+                        // 倍率语义：以预制体原速为基准缩放，绝不写绝对值，避免单位错配把车写"死"。
+                        float orig = GetNum(vinfo, "m_maxSpeed", 0f);
+                        if (orig > 0f)
+                        {
+                            SetNum(vinfo, "m_maxSpeed", orig * Mathf.Clamp(mult, 0.1f, 20f));
+                        }
                     }
                 }
 
@@ -1249,6 +1254,25 @@ namespace CarBanPolicy
             {
                 f.SetValue(target, (byte)Mathf.Clamp((int)value, 0, 255));
             }
+        }
+
+        private static float GetNum(object target, string fieldName, float fallback)
+        {
+            FieldInfo f = FindField(target.GetType(), fieldName, FFlags);
+            if (f == null)
+            {
+                return fallback;
+            }
+            object v = f.GetValue(target);
+            if (v is float)
+            {
+                return (float)v;
+            }
+            if (v is int)
+            {
+                return (int)v;
+            }
+            return fallback;
         }
 
         private static void RestoreAll()
