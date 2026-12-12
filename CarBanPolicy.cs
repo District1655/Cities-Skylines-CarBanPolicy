@@ -279,12 +279,13 @@ namespace CarBanPolicy
                 VehicleNoCollision.value = v;
                 Debug.Log("[CarBanPolicy] 车辆无碰撞 = " + v);
             });
+            anarchy.AddGroup("快捷键 F3：一键开关「建筑无碰撞」。放渡船码头/学校这类要贴水贴路的建筑前，先按 F3 关掉，放好再按 F3 开回来。道路放置无碰撞仍由 Network Anarchy 负责，本模组没做。");
 
             UIHelperBase money = helper.AddGroup("⑮ 加钱");
             money.AddButton("加 10 万", delegate { AddMoney(100000); });
             money.AddButton("加 100 万", delegate { AddMoney(1000000); });
             money.AddButton("加 10 亿", delegate { AddMoney(1000000000); });
-            money.AddGroup("快捷键：游戏里按 F2 直接加 100 万，按 F3 加 1000 万（不用开设置页）。");
+            money.AddGroup("快捷键：F2 加 100 万，F4 加 1000 万（F3 已改为开关建筑无碰撞）。");
 
             UIHelperBase misc = helper.AddGroup("⑰ 其它");
             misc.AddCheckbox("无火灾：建筑起火概率归零", NoFire.value, delegate(bool v)
@@ -507,6 +508,16 @@ namespace CarBanPolicy
             }
         }
 
+        internal static void ToggleBuildingAnarchy()
+        {
+            if (BuildingAnarchy == null)
+            {
+                return;
+            }
+            BuildingAnarchy.value = !BuildingAnarchy.value;
+            Debug.Log("[CarBanPolicy] 快捷键 F3：建筑无碰撞 = " + BuildingAnarchy.value);
+        }
+
         // ================= 补丁 =================
         internal static void TryPatch()
         {
@@ -662,6 +673,34 @@ namespace CarBanPolicy
                 }
                 Debug.Log("[CarBanPolicy] 收入倍率补丁挂钩 " + taxHooks + " 个方法（应为 1）。");
 
+                // 给 TM:PE 的每帧入口加异常兜底：它自身偶发空引用会中断整帧模拟，这里吞掉并只警告一次
+                try
+                {
+                    Type tmpeType = null;
+                    foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+                    {
+                        if (asm.GetName().Name == "TrafficManager")
+                        {
+                            tmpeType = asm.GetType("TrafficManager.Lifecycle.ThreadingExtension");
+                            break;
+                        }
+                    }
+                    if (tmpeType != null)
+                    {
+                        var frame = tmpeType.GetMethod("OnBeforeSimulationFrame", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                        if (frame != null)
+                        {
+                            var fin = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("TmpeFrameFinalizer", BindingFlags.Static | BindingFlags.NonPublic));
+                            harmony.Patch(frame, null, null, fin);
+                            Debug.Log("[CarBanPolicy] 已给 TM:PE OnBeforeSimulationFrame 加异常兜底。");
+                        }
+                    }
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("[CarBanPolicy] TM:PE 兜底补丁跳过: " + e.Message);
+                }
+
                 s_infoField = FindInfoField();
                 s_patched = true;
                 Debug.Log("[CarBanPolicy] v1.8 补丁已应用。");
@@ -807,6 +846,19 @@ namespace CarBanPolicy
                 return;
             }
             amount = (int)((long)amount * pct / 100L);
+        }
+
+        private static bool s_tmpeWarned;
+
+        /// <summary>Harmony 兜底器：吞掉 TM:PE 每帧入口抛出的异常，避免一帧报错中断整帧模拟。只警告一次。</summary>
+        private static Exception TmpeFrameFinalizer(Exception __exception)
+        {
+            if (__exception != null && !s_tmpeWarned)
+            {
+                s_tmpeWarned = true;
+                Debug.LogWarning("[CarBanPolicy] 拦截到 TM:PE 帧异常并已吞掉（不影响存档）: " + __exception.Message);
+            }
+            return null;
         }
 
         private static bool BuildingAnarchyPrefix(ref bool __result)
@@ -1259,6 +1311,10 @@ namespace CarBanPolicy
                 CarBanPolicyMod.AddMoney(1000000);
             }
             if (Input.GetKeyDown(KeyCode.F3))
+            {
+                CarBanPolicyMod.ToggleBuildingAnarchy();
+            }
+            if (Input.GetKeyDown(KeyCode.F4))
             {
                 CarBanPolicyMod.AddMoney(10000000);
             }
