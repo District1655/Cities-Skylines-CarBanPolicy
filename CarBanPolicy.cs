@@ -161,6 +161,11 @@ namespace CarBanPolicy
         // ================= 设置界面 =================
         public void OnSettingsUI(UIHelperBase helper)
         {
+            UIHelperBase quick = helper.AddGroup("★ 快速操作（放在最上面，随手就能点）");
+            quick.AddButton("✔ 一键开启功能（只开功能，不动解锁）", delegate { EnableAll(true); });
+            quick.AddButton("✖ 一键关闭功能（全部关掉，恢复原版）", delegate { EnableAll(false); });
+            quick.AddButton("🔓 一键解锁（里程碑 / 独特建筑 / 渔业 / 酒店）", delegate { DoUnlockAll(); });
+
             UIHelperBase city = helper.AddGroup("城市禁车政策 v1.4 —— 全部开关即时生效");
 
             city.AddCheckbox("① 禁止私家车出行（全城）", BanPrivateCars.value, delegate(bool v)
@@ -263,11 +268,6 @@ namespace CarBanPolicy
             money.AddButton("加 100 万", delegate { AddMoney(1000000); });
             money.AddButton("加 10 亿", delegate { AddMoney(1000000000); });
 
-            UIHelperBase all = helper.AddGroup("⑯ 一键全开");
-            all.AddButton("★ 一键全部开启（所有开关全打开 + 解锁全部）", delegate { EnableAll(true); });
-            all.AddButton("☆ 一键全部关闭（所有开关关掉，恢复原版）", delegate { EnableAll(false); });
-            all.AddButton("立即解锁全部里程碑 / 独特建筑 / 渔业 / 酒店", delegate { DoUnlockAll(); });
-
             UIHelperBase misc = helper.AddGroup("⑰ 其它");
             misc.AddCheckbox("无火灾：建筑起火概率归零", NoFire.value, delegate(bool v)
             {
@@ -357,34 +357,31 @@ namespace CarBanPolicy
                 }
             }
             ReapplyAll();
-            if (v)
-            {
-                DoUnlockAll();
-            }
-            Debug.Log("[CarBanPolicy] 一键" + (v ? "全部开启" : "全部关闭") + "完成（重开设置页可看到勾选状态）。");
+            Debug.Log("[CarBanPolicy] 一键" + (v ? "开启功能" : "关闭功能") + "完成（重开设置页可看到勾选状态）。");
         }
+
+        internal static bool s_unlockPending;
 
         internal static void DoUnlockAll()
         {
-            try
+            s_unlockPending = true;
+            Debug.Log("[CarBanPolicy] 解锁请求已排队，下一帧在主线程执行。");
+        }
+
+        internal static void DoUnlockAllNow()
+        {
+            UnlockManager um = Singleton<UnlockManager>.instance;
+            if (um == null)
             {
-                UnlockManager um = Singleton<UnlockManager>.instance;
-                if (um == null)
-                {
-                    Debug.LogWarning("[CarBanPolicy] UnlockManager 不存在，解锁跳过。");
-                    return;
-                }
-                um.UnlockAllProgressionMilestones();
-                um.UnlockAllMonumentMilestones();
-                um.UnlockAllWonderMilestones();
-                um.UnlockFishingBuildings();
-                um.UnlockHotels();
-                Debug.Log("[CarBanPolicy] 已解锁全部里程碑 / 独特建筑 / 渔业 / 酒店。");
+                Debug.LogWarning("[CarBanPolicy] UnlockManager 不存在，解锁跳过。");
+                return;
             }
-            catch (Exception e)
-            {
-                Debug.LogError("[CarBanPolicy] 解锁失败: " + e);
-            }
+            try { um.UnlockAllProgressionMilestones(); } catch (Exception e) { Debug.LogWarning("[CarBanPolicy] 解锁里程碑失败: " + e.Message); }
+            try { um.UnlockAllMonumentMilestones(); } catch (Exception e) { Debug.LogWarning("[CarBanPolicy] 解锁独特建筑失败: " + e.Message); }
+            try { um.UnlockAllWonderMilestones(); } catch (Exception e) { Debug.LogWarning("[CarBanPolicy] 解锁奇观失败: " + e.Message); }
+            try { um.UnlockFishingBuildings(); } catch (Exception e) { Debug.LogWarning("[CarBanPolicy] 解锁渔业失败: " + e.Message); }
+            try { um.UnlockHotels(); } catch (Exception e) { Debug.LogWarning("[CarBanPolicy] 解锁酒店失败: " + e.Message); }
+            Debug.Log("[CarBanPolicy] 解锁流程执行完毕。");
         }
 
         private static string SpeedText(SavedInt s)
@@ -504,19 +501,32 @@ namespace CarBanPolicy
                     harmony.Patch(infoIgnore, ignorePre, null);
                 }
 
-                // 车辆无碰撞
+                // 车辆无碰撞（CarAI 里这两个都是 static 方法，一个是 void、一个返回 bool，分开挂）
                 var collPre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("VehicleCollisionPrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                var collSkip = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("VehicleSkipPrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                var vehFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
                 int collCount = 0;
-                foreach (var cm in typeof(CarAI).GetMethods(flags))
+                foreach (var cm in typeof(CarAI).GetMethods(vehFlags))
                 {
-                    if (cm.ReturnType != typeof(bool))
+                    if (cm.Name != "DisableCollisionCheck" && cm.Name != "CheckOverlap")
                     {
                         continue;
                     }
-                    if (cm.Name == "DisableCollisionCheck" || cm.Name == "CheckOverlap")
+                    try
                     {
-                        harmony.Patch(cm, collPre, null);
+                        if (cm.ReturnType == typeof(bool))
+                        {
+                            harmony.Patch(cm, collPre, null);
+                        }
+                        else
+                        {
+                            harmony.Patch(cm, collSkip, null);
+                        }
                         collCount++;
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogWarning("[CarBanPolicy] 挂 " + cm.Name + " 失败: " + e.Message);
                     }
                 }
                 Debug.Log("[CarBanPolicy] 车辆无碰撞补丁挂钩 " + collCount + " 个方法。");
@@ -546,21 +556,13 @@ namespace CarBanPolicy
                 }
 
                 var freePre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("PlacementFreePrefix", BindingFlags.Static | BindingFlags.NonPublic));
-                var overlapPre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("OverlapPrefix", BindingFlags.Static | BindingFlags.NonPublic));
                 foreach (var tt in new[] { typeof(PropTool), typeof(TreeTool) })
                 {
                     var check = tt.GetMethod("CheckPlacementErrors", flags);
                     if (check != null)
                     {
                         harmony.Patch(check, freePre, null);
-                    }
-                }
-                foreach (var tt in new[] { typeof(PropInstance), typeof(TreeInstance) })
-                {
-                    var ov = tt.GetMethod("CheckOverlap", flags);
-                    if (ov != null)
-                    {
-                        harmony.Patch(ov, overlapPre, null);
+                        Debug.Log("[CarBanPolicy] 已挂钩 " + tt.Name + ".CheckPlacementErrors");
                     }
                 }
 
@@ -617,16 +619,6 @@ namespace CarBanPolicy
             return true;
         }
 
-        private static bool OverlapPrefix(ref bool __result)
-        {
-            if (PropTreeFree != null && PropTreeFree.value)
-            {
-                __result = false;
-                return false;
-            }
-            return true;
-        }
-
         private static bool BuildingAnarchyPrefix(ref bool __result)
         {
             if (BuildingAnarchy != null && BuildingAnarchy.value)
@@ -635,6 +627,11 @@ namespace CarBanPolicy
                 return false;
             }
             return true;
+        }
+
+        private static bool VehicleSkipPrefix()
+        {
+            return !(VehicleNoCollision != null && VehicleNoCollision.value);
         }
 
         private static bool VehicleCollisionPrefix(ref bool __result)
@@ -1031,6 +1028,11 @@ namespace CarBanPolicy
 
         private void Update()
         {
+            if (CarBanPolicyMod.s_unlockPending)
+            {
+                CarBanPolicyMod.s_unlockPending = false;
+                CarBanPolicyMod.DoUnlockAllNow();
+            }
             if (!Singleton<SimulationManager>.exists || Singleton<SimulationManager>.instance.SimulationPaused)
             {
                 return;
