@@ -1,0 +1,935 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using ColossalFramework;
+using ICities;
+using UnityEngine;
+using HarmonyLib;
+
+namespace CarBanPolicy
+{
+    public class CarBanPolicyMod : IUserMod
+    {
+        // ===== 设置键 =====
+        internal const string KEY_BAN = "CarBanPolicy_BanPrivateCars";
+        internal const string KEY_SHOP = "CarBanPolicy_ShopJobs3";
+        internal const string KEY_IND = "CarBanPolicy_IndustryCap3";
+        internal const string KEY_OFF_EN = "CarBanPolicy_OfficeEnabled";
+        internal const string KEY_OFF_VAL = "CarBanPolicy_OfficeJobs";
+        internal const string KEY_RES_EN = "CarBanPolicy_ResidentialEnabled";
+        internal const string KEY_RES_VAL = "CarBanPolicy_Households";
+        internal const string KEY_RADII = "CarBanPolicy_MaxRadii";
+        internal const string KEY_NOUTIL = "CarBanPolicy_NoUtilities";
+        internal const string KEY_NOGARB = "CarBanPolicy_NoGarbage";
+        internal const string KEY_NOPOLL = "CarBanPolicy_NoPollution";
+        internal const string KEY_NOCRIME = "CarBanPolicy_NoCrime";
+        internal const string KEY_NODEATH = "CarBanPolicy_NoDeath";
+        internal const string KEY_BANARCHY = "CarBanPolicy_BuildingAnarchy";
+        internal const string KEY_NOCOLL = "CarBanPolicy_VehicleNoCollision";
+        internal const string KEY_VCAP = "CarBanPolicy_VehicleCapacity";
+        internal const string KEY_SCAP = "CarBanPolicy_SchoolCapacity";
+        internal const string KEY_HCAP = "CarBanPolicy_HealthCapacity";
+        internal const string KEY_SPD_CAR = "CarBanPolicy_SpeedCar";
+        internal const string KEY_SPD_PT = "CarBanPolicy_SpeedPT";
+        internal const string KEY_SPD_SVC = "CarBanPolicy_SpeedService";
+        internal const string KEY_SPD_CARGO = "CarBanPolicy_SpeedCargo";
+        internal const string KEY_SPD_OTHER = "CarBanPolicy_SpeedOther";
+        internal const string KEY_NOFIRE = "CarBanPolicy_NoFire";
+        internal const string KEY_AUTOBULL = "CarBanPolicy_AutoBulldoze";
+        internal const string KEY_UNLOCK = "CarBanPolicy_UnlockEverything";
+
+        internal static SavedBool BanPrivateCars;
+        internal static SavedBool ShopJobs3;
+        internal static SavedBool IndustryCap3;
+        internal static SavedBool OfficeEnabled;
+        internal static SavedInt OfficeJobs;
+        internal static SavedBool ResidentialEnabled;
+        internal static SavedInt Households;
+        internal static SavedBool MaxRadii;
+        internal static SavedBool NoUtilities;
+        internal static SavedBool NoGarbage;
+        internal static SavedBool NoPollution;
+        internal static SavedBool NoCrime;
+        internal static SavedBool NoDeath;
+        internal static SavedBool BuildingAnarchy;
+        internal static SavedBool VehicleNoCollision;
+        internal static SavedInt VehicleCapacity;
+        internal static SavedInt SchoolCapacity;
+        internal static SavedInt HealthCapacity;
+        internal static SavedInt SpeedCar;
+        internal static SavedInt SpeedPT;
+        internal static SavedInt SpeedService;
+        internal static SavedInt SpeedCargo;
+        internal static SavedInt SpeedOther;
+        internal static SavedBool NoFire;
+        internal static SavedBool AutoBulldoze;
+        internal static SavedBool UnlockEverything;
+
+        private const int VALUE_MAX = 50000;
+        private const float RADIUS_MAX = 2000f;
+
+        private static readonly string[] RadiusFieldNames = new string[]
+        {
+            "m_educationRadius", "m_healthCareRadius", "m_policeDepartmentRadius",
+            "m_fireDepartmentRadius", "m_deathCareRadius", "m_collectRadius",
+            "m_libraryRadius", "m_maintenanceRadius", "m_serviceRadius"
+        };
+
+        private class Backup
+        {
+            public FieldInfo Field;
+            public object Target;
+            public object Original;
+        }
+
+        private static readonly List<Backup> s_backup = new List<Backup>();
+        private static readonly BindingFlags FFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        private static bool s_patched;
+        private static FieldInfo s_infoField;
+        private static int s_diagLeft = 4;
+        internal static CarBanPolicyTicker Ticker;
+
+        public CarBanPolicyMod()
+        {
+            BanPrivateCars = new SavedBool(KEY_BAN, Settings.gameSettingsFile, false, true);
+            ShopJobs3 = new SavedBool(KEY_SHOP, Settings.gameSettingsFile, false, true);
+            IndustryCap3 = new SavedBool(KEY_IND, Settings.gameSettingsFile, false, true);
+            OfficeEnabled = new SavedBool(KEY_OFF_EN, Settings.gameSettingsFile, false, true);
+            OfficeJobs = new SavedInt(KEY_OFF_VAL, Settings.gameSettingsFile, 12, true);
+            ResidentialEnabled = new SavedBool(KEY_RES_EN, Settings.gameSettingsFile, false, true);
+            Households = new SavedInt(KEY_RES_VAL, Settings.gameSettingsFile, 4, true);
+            MaxRadii = new SavedBool(KEY_RADII, Settings.gameSettingsFile, false, true);
+            NoUtilities = new SavedBool(KEY_NOUTIL, Settings.gameSettingsFile, false, true);
+            NoGarbage = new SavedBool(KEY_NOGARB, Settings.gameSettingsFile, false, true);
+            NoPollution = new SavedBool(KEY_NOPOLL, Settings.gameSettingsFile, false, true);
+            NoCrime = new SavedBool(KEY_NOCRIME, Settings.gameSettingsFile, false, true);
+            NoDeath = new SavedBool(KEY_NODEATH, Settings.gameSettingsFile, false, true);
+            BuildingAnarchy = new SavedBool(KEY_BANARCHY, Settings.gameSettingsFile, false, true);
+            VehicleNoCollision = new SavedBool(KEY_NOCOLL, Settings.gameSettingsFile, false, true);
+            VehicleCapacity = new SavedInt(KEY_VCAP, Settings.gameSettingsFile, 0, true);
+            SchoolCapacity = new SavedInt(KEY_SCAP, Settings.gameSettingsFile, 0, true);
+            HealthCapacity = new SavedInt(KEY_HCAP, Settings.gameSettingsFile, 0, true);
+            SpeedCar = new SavedInt(KEY_SPD_CAR, Settings.gameSettingsFile, 0, true);
+            SpeedPT = new SavedInt(KEY_SPD_PT, Settings.gameSettingsFile, 0, true);
+            SpeedService = new SavedInt(KEY_SPD_SVC, Settings.gameSettingsFile, 0, true);
+            SpeedCargo = new SavedInt(KEY_SPD_CARGO, Settings.gameSettingsFile, 0, true);
+            SpeedOther = new SavedInt(KEY_SPD_OTHER, Settings.gameSettingsFile, 0, true);
+            NoFire = new SavedBool(KEY_NOFIRE, Settings.gameSettingsFile, false, true);
+            AutoBulldoze = new SavedBool(KEY_AUTOBULL, Settings.gameSettingsFile, false, true);
+            UnlockEverything = new SavedBool(KEY_UNLOCK, Settings.gameSettingsFile, false, true);
+        }
+
+        public string Name
+        {
+            get { return "城市禁车政策 v1.4"; }
+        }
+
+        public string Description
+        {
+            get
+            {
+                return "自建整合模组：禁私家车、商店/工业/办公/住宅岗位人数、学校与医疗养老容量、公交载客量、水电垃圾污染犯罪死亡全免、覆盖范围最大化、建筑无碰撞、车辆无碰撞、加钱。全部局内即时生效。";
+            }
+        }
+
+        public void OnEnabled()
+        {
+            TryPatch();
+        }
+
+        public void OnDisabled()
+        {
+        }
+
+        // ================= 设置界面 =================
+        public void OnSettingsUI(UIHelperBase helper)
+        {
+            UIHelperBase city = helper.AddGroup("城市禁车政策 v1.4 —— 全部开关即时生效");
+
+            city.AddCheckbox("① 禁止私家车出行（全城）", BanPrivateCars.value, delegate(bool v)
+            {
+                BanPrivateCars.value = v;
+                Debug.Log(v ? "[CarBanPolicy] 开启全城禁私家车。" : "[CarBanPolicy] 关闭，私家车恢复。");
+            });
+
+            UIHelperBase jobs = helper.AddGroup("②-⑤ 岗位与户数");
+            jobs.AddCheckbox("商店（商业）岗位固定 3 人", ShopJobs3.value, delegate(bool v) { ShopJobs3.value = v; });
+            jobs.AddCheckbox("工业岗位上限 3 人", IndustryCap3.value, delegate(bool v) { IndustryCap3.value = v; });
+            jobs.AddCheckbox("办公岗位使用自定义人数", OfficeEnabled.value, delegate(bool v) { OfficeEnabled.value = v; });
+            jobs.AddTextfield("办公每栋岗位数（1-50000）", OfficeJobs.value.ToString(), delegate(string s)
+            {
+                int n;
+                if (int.TryParse(s, out n))
+                {
+                    OfficeJobs.value = Mathf.Clamp(n, 1, VALUE_MAX);
+                    Debug.Log("[CarBanPolicy] 办公岗位 = " + OfficeJobs.value);
+                }
+            });
+            jobs.AddCheckbox("住宅户数使用自定义值", ResidentialEnabled.value, delegate(bool v) { ResidentialEnabled.value = v; });
+            jobs.AddTextfield("住宅每栋户数（1-50000）", Households.value.ToString(), delegate(string s)
+            {
+                int n;
+                if (int.TryParse(s, out n))
+                {
+                    Households.value = Mathf.Clamp(n, 1, VALUE_MAX);
+                    Debug.Log("[CarBanPolicy] 住宅户数 = " + Households.value);
+                }
+            });
+
+            UIHelperBase caps = helper.AddGroup("⑥-⑦ 公共服务容量（0 = 不改）");
+            caps.AddTextfield("学校容量（学生数）", SchoolCapacity.value.ToString(), delegate(string s)
+            {
+                int n;
+                if (int.TryParse(s, out n))
+                {
+                    SchoolCapacity.value = Mathf.Clamp(n, 0, VALUE_MAX);
+                    ReapplyAll();
+                }
+            });
+            caps.AddTextfield("医院/医疗中心/养老/托儿 床位", HealthCapacity.value.ToString(), delegate(string s)
+            {
+                int n;
+                if (int.TryParse(s, out n))
+                {
+                    HealthCapacity.value = Mathf.Clamp(n, 0, VALUE_MAX);
+                    ReapplyAll();
+                }
+            });
+            caps.AddTextfield("公交/电车/火车/船/飞机 载客量（0 = 不改）", VehicleCapacity.value.ToString(), delegate(string s)
+            {
+                int n;
+                if (int.TryParse(s, out n))
+                {
+                    VehicleCapacity.value = Mathf.Clamp(n, 0, 5000);
+                    ReapplyAll();
+                }
+            });
+
+            UIHelperBase speed = helper.AddGroup("⑨-⑬ 车速（按车辆大类，填 0 = 不改；单位是游戏内部速度，私家车默认约 2.0，可填小数如 3.5）");
+            speed.AddTextfield("私家车（含出租车）", SpeedText(SpeedCar), delegate(string s) { SetSpeed(SpeedCar, s); });
+            speed.AddTextfield("公共交通（公交/电车/地铁/火车/客船/客机）", SpeedText(SpeedPT), delegate(string s) { SetSpeed(SpeedPT, s); });
+            speed.AddTextfield("特种车辆（警车/救护/消防/灵车/环卫/维护/灾难）", SpeedText(SpeedService), delegate(string s) { SetSpeed(SpeedService, s); });
+            speed.AddTextfield("货运车辆（货车/货船/货机/货运列车）", SpeedText(SpeedCargo), delegate(string s) { SetSpeed(SpeedCargo, s); });
+            speed.AddTextfield("其它车辆（未归类的一律归这里）", SpeedText(SpeedOther), delegate(string s) { SetSpeed(SpeedOther, s); });
+
+            UIHelperBase clean = helper.AddGroup("⑧-⑪ 城市无忧（原版字段直接改，随时可关）");
+            clean.AddCheckbox("免水电排污：不用水管/电线杆/排污管", NoUtilities.value, delegate(bool v) { NoUtilities.value = v; ReapplyAll(); });
+            clean.AddCheckbox("无垃圾：建筑不再产生垃圾", NoGarbage.value, delegate(bool v) { NoGarbage.value = v; ReapplyAll(); });
+            clean.AddCheckbox("无污染无噪音：归零建筑污染/噪音源半径", NoPollution.value, delegate(bool v) { NoPollution.value = v; ReapplyAll(); });
+            clean.AddCheckbox("无犯罪 / 无尸体（每 2 秒清一次问题与堆积）", NoCrime.value, delegate(bool v)
+            {
+                NoCrime.value = v;
+                NoDeath.value = v;
+            });
+
+            UIHelperBase radius = helper.AddGroup("⑫ 覆盖范围");
+            radius.AddCheckbox("学校/医院/警察/消防/殡葬/图书馆/维护/邮政 覆盖半径拉到 2000", MaxRadii.value, delegate(bool v)
+            {
+                MaxRadii.value = v;
+                ReapplyAll();
+            });
+
+            UIHelperBase anarchy = helper.AddGroup("⑬-⑭ 无碰撞");
+            anarchy.AddCheckbox("建筑放置无碰撞（随便叠）", BuildingAnarchy.value, delegate(bool v)
+            {
+                BuildingAnarchy.value = v;
+                Debug.Log("[CarBanPolicy] 建筑无碰撞 = " + v);
+            });
+            anarchy.AddCheckbox("车辆无碰撞（不追尾、不堵车）", VehicleNoCollision.value, delegate(bool v)
+            {
+                VehicleNoCollision.value = v;
+                Debug.Log("[CarBanPolicy] 车辆无碰撞 = " + v);
+            });
+
+            UIHelperBase money = helper.AddGroup("⑮ 加钱");
+            money.AddButton("加 10 万", delegate { AddMoney(100000); });
+            money.AddButton("加 100 万", delegate { AddMoney(1000000); });
+            money.AddButton("加 10 亿", delegate { AddMoney(1000000000); });
+
+            UIHelperBase all = helper.AddGroup("⑯ 一键全开");
+            all.AddButton("★ 一键全部开启（所有开关全打开 + 解锁全部）", delegate { EnableAll(true); });
+            all.AddButton("☆ 一键全部关闭（所有开关关掉，恢复原版）", delegate { EnableAll(false); });
+            all.AddButton("立即解锁全部里程碑 / 独特建筑 / 渔业 / 酒店", delegate { DoUnlockAll(); });
+
+            UIHelperBase misc = helper.AddGroup("⑰ 其它");
+            misc.AddCheckbox("无火灾：建筑起火概率归零", NoFire.value, delegate(bool v)
+            {
+                NoFire.value = v;
+                ReapplyAll();
+            });
+            misc.AddCheckbox("自动拆除：废弃/烧毁建筑每 2 秒自动清掉", AutoBulldoze.value, delegate(bool v)
+            {
+                AutoBulldoze.value = v;
+            });
+            misc.AddCheckbox("自动解锁：进城市后自动解锁全部里程碑与独特建筑", UnlockEverything.value, delegate(bool v)
+            {
+                UnlockEverything.value = v;
+                if (v)
+                {
+                    DoUnlockAll();
+                }
+            });
+
+            helper.AddGroup("说明：全部改动即时生效，无需重载城市；岗位/户数改动对已有建筑要等它重建或升级才重算。日志关键字 [CarBanPolicy]。");
+        }
+
+        internal static void EnableAll(bool v)
+        {
+            SavedBool[] all = new SavedBool[]
+            {
+                BanPrivateCars, ShopJobs3, IndustryCap3, OfficeEnabled, ResidentialEnabled,
+                MaxRadii, NoUtilities, NoGarbage, NoPollution, NoCrime, NoDeath,
+                BuildingAnarchy, VehicleNoCollision, NoFire, AutoBulldoze, UnlockEverything
+            };
+            foreach (var b in all)
+            {
+                if (b != null)
+                {
+                    b.value = v;
+                }
+            }
+            ReapplyAll();
+            if (v)
+            {
+                DoUnlockAll();
+            }
+            Debug.Log("[CarBanPolicy] 一键" + (v ? "全部开启" : "全部关闭") + "完成（重开设置页可看到勾选状态）。");
+        }
+
+        internal static void DoUnlockAll()
+        {
+            try
+            {
+                UnlockManager um = Singleton<UnlockManager>.instance;
+                if (um == null)
+                {
+                    Debug.LogWarning("[CarBanPolicy] UnlockManager 不存在，解锁跳过。");
+                    return;
+                }
+                um.UnlockAllProgressionMilestones();
+                um.UnlockAllMonumentMilestones();
+                um.UnlockAllWonderMilestones();
+                um.UnlockFishingBuildings();
+                um.UnlockHotels();
+                Debug.Log("[CarBanPolicy] 已解锁全部里程碑 / 独特建筑 / 渔业 / 酒店。");
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[CarBanPolicy] 解锁失败: " + e);
+            }
+        }
+
+        private static string SpeedText(SavedInt s)
+        {
+            return ((s != null ? s.value : 0) / 10f).ToString("0.0");
+        }
+
+        private static void SetSpeed(SavedInt s, string text)
+        {
+            double d;
+            if (double.TryParse(text, out d))
+            {
+                d = Math.Max(0.0, Math.Min(20.0, d));
+                s.value = (int)Math.Round(d * 10.0);
+                Debug.Log("[CarBanPolicy] 车速设置 -> " + (s.value / 10f));
+                ReapplyAll();
+            }
+        }
+
+        /// <summary>0 私家车 1 公共交通 2 特种 3 货运 4 其它</summary>
+        private static int CategoryOf(VehicleInfo info)
+        {
+            string n = info.m_vehicleAI.GetType().Name;
+            if (n.Contains("Cargo")) return 3;
+            if (n.Contains("PassengerCar") || n.Contains("Taxi")) return 0;
+            if (n.Contains("Bus") || n.Contains("Trolleybus") || n.Contains("PassengerTrain")
+                || n.Contains("PassengerShip") || n.Contains("PassengerPlane") || n.Contains("PassengerFerry")
+                || n.Contains("PassengerBlimp") || n.Contains("PassengerHelicopter")) return 1;
+            if (n.Contains("Police") || n.Contains("Ambulance") || n.Contains("FireTruck") || n.Contains("Hearse")
+                || n.Contains("Garbage") || n.Contains("Maintenance") || n.Contains("Snow") || n.Contains("Disaster")
+                || n.Contains("PostVan") || n.Contains("WaterTruck") || n.Contains("ParkMaintenance")) return 2;
+            return 4;
+        }
+
+        private static float SpeedFor(VehicleInfo info)
+        {
+            SavedInt s = null;
+            switch (CategoryOf(info))
+            {
+                case 0: s = SpeedCar; break;
+                case 1: s = SpeedPT; break;
+                case 2: s = SpeedService; break;
+                case 3: s = SpeedCargo; break;
+                default: s = SpeedOther; break;
+            }
+            if (s == null || s.value <= 0)
+            {
+                return 0f;
+            }
+            return s.value / 10f;
+        }
+
+        internal static void AddMoney(int amount)        {
+            try
+            {
+                Singleton<EconomyManager>.instance.AddResource(
+                    EconomyManager.Resource.PublicIncome, amount,
+                    ItemClass.Service.None, ItemClass.SubService.None, ItemClass.Level.None);
+                Debug.Log("[CarBanPolicy] 加钱 " + amount);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[CarBanPolicy] 加钱失败: " + e);
+            }
+        }
+
+        // ================= 补丁 =================
+        internal static void TryPatch()
+        {
+            if (s_patched)
+            {
+                return;
+            }
+            try
+            {
+                var harmony = new Harmony("CarBanPolicy.patches");
+
+                PatchProbability(harmony, "GetCarProbability");
+                PatchProbability(harmony, "GetElectricCarProbability");
+
+                var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+                var adjustPatch = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("AdjustWorkplacePostfix", BindingFlags.Static | BindingFlags.NonPublic));
+                var baseAdjust = typeof(PrivateBuildingAI).GetMethod("AdjustWorkplaceCount", flags);
+                if (baseAdjust != null)
+                {
+                    harmony.Patch(baseAdjust, null, adjustPatch);
+                }
+
+                var calcPatch = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("CalcWorkplacePostfix", BindingFlags.Static | BindingFlags.NonPublic));
+                foreach (var t in new[] { typeof(CommercialBuildingAI), typeof(IndustrialBuildingAI), typeof(OfficeBuildingAI) })
+                {
+                    var m = t.GetMethod("CalculateWorkplaceCount", flags);
+                    if (m != null)
+                    {
+                        harmony.Patch(m, null, calcPatch);
+                    }
+                }
+
+                var ensure = typeof(BuildingAI).GetMethod("EnsureCitizenUnits", flags);
+                if (ensure != null)
+                {
+                    var pre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("EnsureCitizenUnitsPrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                    harmony.Patch(ensure, pre, null);
+                }
+
+                // 建筑无碰撞
+                var ignorePre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("BuildingAnarchyPrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                var aiIgnore = typeof(BuildingAI).GetMethod("IgnoreBuildingCollision", flags);
+                if (aiIgnore != null)
+                {
+                    harmony.Patch(aiIgnore, ignorePre, null);
+                }
+                var infoIgnore = typeof(BuildingInfo).GetMethod("IgnoreBuildingCollision", flags);
+                if (infoIgnore != null)
+                {
+                    harmony.Patch(infoIgnore, ignorePre, null);
+                }
+
+                // 车辆无碰撞
+                var collPre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("VehicleCollisionPrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                var collBase = typeof(CarAI).GetMethod("DisableCollisionCheck", flags);
+                if (collBase != null)
+                {
+                    harmony.Patch(collBase, collPre, null);
+                }
+                else
+                {
+                    Debug.LogWarning("[CarBanPolicy] 未找到 CarAI.DisableCollisionCheck。");
+                }
+
+                s_infoField = FindInfoField();
+                s_patched = true;
+                Debug.Log("[CarBanPolicy] v1.4 补丁已应用。");
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[CarBanPolicy] 打补丁失败: " + e);
+            }
+        }
+
+        private static bool BuildingAnarchyPrefix(ref bool __result)
+        {
+            if (BuildingAnarchy != null && BuildingAnarchy.value)
+            {
+                __result = true;
+                return false;
+            }
+            return true;
+        }
+
+        private static bool VehicleCollisionPrefix(ref bool __result)
+        {
+            if (VehicleNoCollision != null && VehicleNoCollision.value)
+            {
+                __result = true;
+                return false;
+            }
+            return true;
+        }
+
+        private static void PatchProbability(Harmony harmony, string methodName)
+        {
+            var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+            var prefix = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("ProbabilityPrefix", BindingFlags.Static | BindingFlags.NonPublic));
+            foreach (var m in typeof(ResidentAI).GetMethods(flags))
+            {
+                if (m.Name != methodName || m.ReturnType != typeof(int))
+                {
+                    continue;
+                }
+                harmony.Patch(m, prefix, null);
+            }
+        }
+
+        private static bool ProbabilityPrefix(ref int __result)
+        {
+            if (BanState.Active)
+            {
+                __result = 0;
+                return false;
+            }
+            return true;
+        }
+
+        private static void AdjustWorkplacePostfix(BuildingAI __instance,
+            ref int workPlaceCount0, ref int workPlaceCount1, ref int workPlaceCount2, ref int workPlaceCount3)
+        {
+            ApplyWorkplaceRules(__instance, ref workPlaceCount0, ref workPlaceCount1, ref workPlaceCount2, ref workPlaceCount3);
+        }
+
+        private static void CalcWorkplacePostfix(BuildingAI __instance,
+            ref int level0, ref int level1, ref int level2, ref int level3)
+        {
+            ApplyWorkplaceRules(__instance, ref level0, ref level1, ref level2, ref level3);
+        }
+
+        private static void ApplyWorkplaceRules(BuildingAI ai, ref int a, ref int b, ref int c, ref int d)
+        {
+            if (ai == null)
+            {
+                return;
+            }
+            var service = ServiceOf(ai);
+            if (service == ItemClass.Service.Commercial)
+            {
+                if (ShopJobs3 != null && ShopJobs3.value)
+                {
+                    SetTotal(ref a, ref b, ref c, ref d, 3, true);
+                    LogSample(service, a, b, c, d);
+                }
+            }
+            else if (service == ItemClass.Service.Industrial)
+            {
+                if (IndustryCap3 != null && IndustryCap3.value)
+                {
+                    SetTotal(ref a, ref b, ref c, ref d, 3, false);
+                    LogSample(service, a, b, c, d);
+                }
+            }
+            else if (service == ItemClass.Service.Office)
+            {
+                if (OfficeEnabled != null && OfficeEnabled.value)
+                {
+                    int n = OfficeJobs != null ? Mathf.Clamp(OfficeJobs.value, 1, VALUE_MAX) : 12;
+                    SetTotal(ref a, ref b, ref c, ref d, n, true);
+                    LogSample(service, a, b, c, d);
+                }
+            }
+        }
+
+        private static void LogSample(ItemClass.Service service, int a, int b, int c, int d)
+        {
+            if (s_diagLeft <= 0)
+            {
+                return;
+            }
+            s_diagLeft--;
+            Debug.Log(string.Format("[CarBanPolicy] 采样 {0}: 岗位分布 {1}/{2}/{3}/{4}", service, a, b, c, d));
+        }
+
+        [HarmonyPriority(Priority.Last)]
+        private static void EnsureCitizenUnitsPrefix(BuildingAI __instance, ref int homeCount)
+        {
+            if (ResidentialEnabled == null || !ResidentialEnabled.value || __instance == null)
+            {
+                return;
+            }
+            if (ServiceOf(__instance) != ItemClass.Service.Residential)
+            {
+                return;
+            }
+            int n = Households != null ? Mathf.Clamp(Households.value, 1, VALUE_MAX) : 4;
+            homeCount = n;
+            if (s_diagLeft > 0)
+            {
+                s_diagLeft--;
+                Debug.Log("[CarBanPolicy] 采样住宅: 户数设为 " + n);
+            }
+        }
+
+        private static ItemClass.Service ServiceOf(BuildingAI ai)
+        {
+            if (s_infoField == null)
+            {
+                s_infoField = FindInfoField();
+            }
+            if (s_infoField == null)
+            {
+                return ItemClass.Service.None;
+            }
+            var info = s_infoField.GetValue(ai) as BuildingInfo;
+            if (info == null || info.m_class == null)
+            {
+                return ItemClass.Service.None;
+            }
+            return info.m_class.m_service;
+        }
+
+        // ================= 数值类开关统一应用 =================
+        internal static void ReapplyAll()
+        {
+            try
+            {
+                RestoreAll();
+
+                int bTotal = PrefabCollection<BuildingInfo>.LoadedCount();
+                int touched = 0;
+                for (uint i = 0; i < (uint)bTotal; i++)
+                {
+                    BuildingInfo info = PrefabCollection<BuildingInfo>.GetLoaded(i);
+                    if (info == null || info.m_buildingAI == null)
+                    {
+                        continue;
+                    }
+                    BuildingAI ai = info.m_buildingAI;
+
+                    if (On(NoUtilities))
+                    {
+                        SetNum(ai, "m_waterConsumption", 0f);
+                        SetNum(ai, "m_sewageAccumulation", 0f);
+                        SetNum(ai, "m_electricityConsumption", 0f);
+                    }
+                    if (On(NoGarbage))
+                    {
+                        SetNum(ai, "m_garbageAccumulation", 0f);
+                    }
+                    if (On(NoPollution))
+                    {
+                        SetNum(ai, "m_pollutionRadius", 0f);
+                        SetNum(ai, "m_noiseRadius", 0f);
+                    }
+                    if (On(NoFire))
+                    {
+                        SetNum(ai, "m_fireHazard", 0f);
+                    }
+                    if (On(MaxRadii))
+                    {
+                        for (int k = 0; k < RadiusFieldNames.Length; k++)
+                        {
+                            SetNum(ai, RadiusFieldNames[k], RADIUS_MAX);
+                        }
+                    }
+                    if (SchoolCapacity != null && SchoolCapacity.value > 0)
+                    {
+                        SetNum(ai, "m_studentCount", SchoolCapacity.value);
+                    }
+                    if (HealthCapacity != null && HealthCapacity.value > 0)
+                    {
+                        SetNum(ai, "m_patientCapacity", HealthCapacity.value);
+                    }
+                    touched++;
+                }
+
+                int vTotal = PrefabCollection<VehicleInfo>.LoadedCount();
+                for (uint i = 0; i < (uint)vTotal; i++)
+                {
+                    VehicleInfo vinfo = PrefabCollection<VehicleInfo>.GetLoaded(i);
+                    if (vinfo == null || vinfo.m_vehicleAI == null)
+                    {
+                        continue;
+                    }
+                    if (VehicleCapacity != null && VehicleCapacity.value > 0)
+                    {
+                        SetNum(vinfo.m_vehicleAI, "m_passengerCapacity", VehicleCapacity.value);
+                    }
+                    float spd = SpeedFor(vinfo);
+                    if (spd > 0f)
+                    {
+                        SetNum(vinfo, "m_maxSpeed", spd);
+                    }
+                }
+
+                Debug.Log("[CarBanPolicy] 已应用数值规则到 " + touched + " 个建筑预制体、"
+                    + vTotal + " 个车辆预制体。");
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[CarBanPolicy] 应用数值规则失败: " + e);
+            }
+        }
+
+        private static bool On(SavedBool b)
+        {
+            return b != null && b.value;
+        }
+
+        private static void SetNum(object target, string fieldName, float value)
+        {
+            FieldInfo f = FindField(target.GetType(), fieldName, FFlags);
+            if (f == null)
+            {
+                return;
+            }
+            Backup rec = new Backup();
+            rec.Field = f;
+            rec.Target = target;
+            rec.Original = f.GetValue(target);
+            s_backup.Add(rec);
+
+            if (f.FieldType == typeof(int))
+            {
+                f.SetValue(target, (int)Math.Round(value));
+            }
+            else if (f.FieldType == typeof(float))
+            {
+                f.SetValue(target, value);
+            }
+            else if (f.FieldType == typeof(byte))
+            {
+                f.SetValue(target, (byte)Mathf.Clamp((int)value, 0, 255));
+            }
+        }
+
+        private static void RestoreAll()
+        {
+            if (s_backup.Count == 0)
+            {
+                return;
+            }
+            foreach (var b in s_backup)
+            {
+                try
+                {
+                    b.Field.SetValue(b.Target, b.Original);
+                }
+                catch
+                {
+                }
+            }
+            s_backup.Clear();
+        }
+
+        private static FieldInfo FindField(Type t, string name, BindingFlags flags)
+        {
+            for (Type cur = t; cur != null; cur = cur.BaseType)
+            {
+                FieldInfo f = cur.GetField(name, flags | BindingFlags.DeclaredOnly);
+                if (f != null)
+                {
+                    return f;
+                }
+            }
+            return null;
+        }
+
+        private static FieldInfo FindInfoField()
+        {
+            for (var t = typeof(BuildingAI); t != null; t = t.BaseType)
+            {
+                var f = t.GetField("m_info", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                if (f != null)
+                {
+                    return f;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>把四个学历档岗位按比例改成目标总数（exact=true 强制等于，false 只在超过时压缩）。</summary>
+        private static void SetTotal(ref int a, ref int b, ref int c, ref int d, int target, bool exact)
+        {
+            int total = a + b + c + d;
+            if (target < 0)
+            {
+                return;
+            }
+            if (!exact && total <= target)
+            {
+                return;
+            }
+            if (total == target)
+            {
+                return;
+            }
+            if (total <= 0)
+            {
+                a = target;
+                b = 0;
+                c = 0;
+                d = 0;
+                return;
+            }
+
+            double ratio = (double)target / total;
+            double[] raw = new double[4];
+            raw[0] = a * ratio;
+            raw[1] = b * ratio;
+            raw[2] = c * ratio;
+            raw[3] = d * ratio;
+
+            int[] floors = new int[4];
+            int sum = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                floors[i] = (int)Math.Floor(raw[i]);
+                sum += floors[i];
+            }
+
+            int remain = target - sum;
+            while (remain > 0)
+            {
+                int best = 0;
+                double bestFrac = -1.0;
+                for (int i = 0; i < 4; i++)
+                {
+                    double frac = raw[i] - floors[i];
+                    if (frac > bestFrac)
+                    {
+                        bestFrac = frac;
+                        best = i;
+                    }
+                }
+                floors[best] = floors[best] + 1;
+                remain--;
+            }
+
+            a = floors[0];
+            b = floors[1];
+            c = floors[2];
+            d = floors[3];
+        }
+    }
+
+    internal static class BanState
+    {
+        internal static bool Active
+        {
+            get { return CarBanPolicyMod.BanPrivateCars != null && CarBanPolicyMod.BanPrivateCars.value; }
+        }
+    }
+
+    /// <summary>每 2 秒清一次建筑上的犯罪/尸体/垃圾/水电问题堆积，实现"城市无忧"表现层。</summary>
+    public class CarBanPolicyTicker : MonoBehaviour
+    {
+        private int s_counter;
+
+        private void Update()
+        {
+            if (!Singleton<SimulationManager>.exists || Singleton<SimulationManager>.instance.SimulationPaused)
+            {
+                return;
+            }
+            s_counter++;
+            if (s_counter < 120)
+            {
+                return;
+            }
+            s_counter = 0;
+
+            try
+            {
+                bool noCrime = CarBanPolicyMod.NoCrime != null && CarBanPolicyMod.NoCrime.value;
+                bool noDeath = CarBanPolicyMod.NoDeath != null && CarBanPolicyMod.NoDeath.value;
+                bool noGarbage = CarBanPolicyMod.NoGarbage != null && CarBanPolicyMod.NoGarbage.value;
+                bool noUtil = CarBanPolicyMod.NoUtilities != null && CarBanPolicyMod.NoUtilities.value;
+                bool autoBull = CarBanPolicyMod.AutoBulldoze != null && CarBanPolicyMod.AutoBulldoze.value;
+                if (!noCrime && !noDeath && !noGarbage && !noUtil && !autoBull)
+                {
+                    return;
+                }
+
+                Building[] buf = Singleton<BuildingManager>.instance.m_buildings.m_buffer;
+                for (int i = 0; i < buf.Length; i++)
+                {
+                    if (buf[i].m_flags == Building.Flags.None)
+                    {
+                        continue;
+                    }
+                    if (autoBull && ((buf[i].m_flags & Building.Flags.Abandoned) != Building.Flags.None
+                        || (buf[i].m_flags & Building.Flags.BurnedDown) != Building.Flags.None
+                        || (buf[i].m_flags & Building.Flags.Collapsed) != Building.Flags.None
+                        || (buf[i].m_flags & Building.Flags.Flooded) != Building.Flags.None))
+                    {
+                        Singleton<BuildingManager>.instance.ReleaseBuilding((ushort)i);
+                        continue;
+                    }
+                    if (noCrime)
+                    {
+                        buf[i].m_crimeBuffer = 0;
+                    }
+                    if (noDeath)
+                    {
+                        buf[i].m_deathProblemTimer = 0;
+                    }
+                    if (noGarbage)
+                    {
+                        buf[i].m_garbageBuffer = 0;
+                    }
+                    if (noUtil)
+                    {
+                        buf[i].m_waterProblemTimer = 0;
+                        buf[i].m_electricityProblemTimer = 0;
+                        buf[i].m_waterBuffer = 255;
+                        buf[i].m_electricityBuffer = 255;
+                        buf[i].m_sewageBuffer = 0;
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[CarBanPolicy] 定时清理异常: " + e);
+            }
+        }
+    }
+
+    public class CarBanPolicyLoading : LoadingExtensionBase
+    {
+        public override void OnLevelLoaded(LoadMode mode)
+        {
+            CarBanPolicyMod.TryPatch();
+            CarBanPolicyMod.ReapplyAll();
+            if (CarBanPolicyMod.UnlockEverything != null && CarBanPolicyMod.UnlockEverything.value)
+            {
+                CarBanPolicyMod.DoUnlockAll();
+            }
+
+            if (CarBanPolicyMod.Ticker == null)
+            {
+                GameObject go = new GameObject("CarBanPolicyTicker");
+                CarBanPolicyMod.Ticker = go.AddComponent<CarBanPolicyTicker>();
+                UnityEngine.Object.DontDestroyOnLoad(go);
+            }
+        }
+
+        public override void OnLevelUnloading()
+        {
+            if (CarBanPolicyMod.Ticker != null)
+            {
+                UnityEngine.Object.Destroy(CarBanPolicyMod.Ticker.gameObject);
+                CarBanPolicyMod.Ticker = null;
+            }
+        }
+    }
+}

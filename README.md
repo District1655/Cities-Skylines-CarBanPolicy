@@ -1,0 +1,80 @@
+# Cities-Skylines-CarBanPolicy
+
+《城市：天际线》(Cities: Skylines 1.21.2-f5) 的自建整合模组 **CarBanPolicy（城市禁车政策）**。
+
+把一堆零散的作弊/便利模组功能收进一个面板，全部**局内即时生效**，不需要重载城市。
+
+依赖 [Cities Harmony](https://steamcommunity.com/sharedfiles/filedetails/?id=2040656402)（工坊 Harmony 2.2.2）。
+
+## 功能
+
+### 城市政策
+- 全城禁私家车（改写市民 `GetCarProbability` / `GetElectricCarProbability`，公交、自行车、步行不受影响）
+- 商店（商业）每栋岗位固定 3 人
+- 工业岗位上限 3 人（超过的压到 3）
+- 办公每栋岗位数自定义（1–50000）
+- 住宅每栋户数自定义（1–50000）
+
+与 Realistic Population Revisited 共存时，本模组接管岗位与户数的最终值（Harmony `Priority.Last`）。
+
+### 容量
+| 项 | 实现 |
+|---|---|
+| 学校容量 | `SchoolAI.m_studentCount` |
+| 医院 / 医疗中心 / 养老 / 托儿 | `m_patientCapacity` |
+| 公交 / 电车 / 火车 / 船 / 飞机 | `m_passengerCapacity` |
+
+填 0 表示不改。
+
+### 城市无忧
+- 免水电排污：所有建筑水/电/排污消耗归零，不用水管、电线杆、排污管
+- 无垃圾：`m_garbageAccumulation` 归零
+- 无污染无噪音：建筑污染源 / 噪音源半径归零
+- 无犯罪 / 无尸体：每 2 秒清扫建筑上的犯罪堆积、垃圾堆积、尸体与水电问题计时器
+- 无火灾：`m_fireHazard` 归零
+- 自动拆除：废弃 / 烧毁 / 倒塌 / 被淹 的建筑每 2 秒释放
+
+### 建造与钱
+- 建筑放置无碰撞（`BuildingAI.IgnoreBuildingCollision` 前缀）
+- 车辆无碰撞（`CarAI.DisableCollisionCheck` 前缀）
+- 覆盖范围最大化：学校 / 医院 / 警察 / 消防 / 殡葬 / 图书馆 / 维护 / 邮政，半径 2000
+- 加钱按钮：+10 万 / +100 万 / +10 亿（`EconomyManager.AddResource`）
+- 一键全部开启 / 一键全部关闭
+- 解锁全部里程碑 / 独特建筑 / 渔业 / 酒店
+
+### 车速（按车辆大类，可填小数）
+- 私家车（含出租车）
+- 公共交通（公交 / 电车 / 地铁 / 火车 / 客船 / 客机 / 飞艇 / 直升机）
+- 特种车辆（警车 / 救护 / 消防 / 灵车 / 环卫 / 维护 / 除雪 / 灾难 / 邮政 / 运水）
+- 货运车辆
+- 其它
+
+分类规则见 `CarBanPolicyMod.CategoryOf()`，按车辆 AI 类型名匹配，想细分直接改那里。
+
+## 编译
+
+需要 Windows + 游戏本体（用来取 `Assembly-CSharp.dll` 等引用）。
+
+```powershell
+pwsh -File .\build.ps1
+# 或指定游戏目录
+pwsh -File .\build.ps1 -GameDir "D:\Steam\steamapps\common\Cities_Skylines"
+```
+
+脚本会：
+1. 用系统自带 `csc.exe`（.NET Framework 4.0）编译，引用游戏 `Cities_Data\Managed` 下的 .NET 3.5 程序集与 Harmony；
+2. 把 `CarBanPolicy.dll` 复制到 `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\Addons\Mods\CarBanPolicy\`。
+
+游戏内入口：**选项 → 模组设置 → 城市禁车政策**。
+
+## 已知限制
+
+- 解锁 81 格要改游戏内部 5×5 → 9×9 网格，未实现，仍用 [81 Tiles 2](https://steamcommunity.com/sharedfiles/filedetails/?id=2862121823)。
+- 道路 / 管网放置无碰撞需要改 `NetTool` 内部逻辑，未实现，仍用 [Network Anarchy](https://steamcommunity.com/sharedfiles/filedetails/?id=2862881785)。
+- 油矿无限（资源格子在原生代码，无可写字段）、没钱也能建（`EconomyManager` 无 `CanAfford` 接口）未实现，仍用 Game Anarchy。
+- 车辆无碰撞的返回值语义（`DisableCollisionCheck` 返回 true = 关闭检测）为推断，若失效需翻转。
+- 岗位 / 户数改动对已有建筑要等重建或升级才重算；其余开关即时生效。
+
+## 日志
+
+游戏日志（`Cities_Data\output_log.txt`）里搜 `[CarBanPolicy]`。
