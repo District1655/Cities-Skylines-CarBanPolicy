@@ -43,6 +43,12 @@
 - 解锁全部里程碑 / 独特建筑 / 渔业 / 酒店
 - **所有道路不限速**：改每个道路预制体所有车道的 `NetInfo.Lane.m_speedLimit` 与 `m_averageVehicleLaneSpeed`，数值可调（1.0 ≈ 50km/h，默认 5.0）
 
+### 市民（接手 Lifecycle Rebalance Revisited 的部分功能）
+- **学历随机化**：在 `CitizenManager.CreateCitizen` 之后按年龄随机分配学历（20 岁以下必定无学历，成年后 40/30/20/10 分布在无/一级/二级/三级）
+- **市民不死亡**：前缀拦截 `ResidentAI.Die`，人口只增不减
+
+未搬：原模组的“改变市民上下班出行方式”——那部分会与 TM:PE 的补丁互相踩，正是之前日志刷 2.8 万条 `NullReferenceException` 的根源。
+
 ### 车速（按车辆大类，可填小数）
 - 私家车（含出租车）
 - 公共交通（公交 / 电车 / 地铁 / 火车 / 客船 / 客机 / 飞艇 / 直升机）

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using ColossalFramework;
+using ColossalFramework.Math;
 using ICities;
 using UnityEngine;
 using HarmonyLib;
@@ -39,6 +40,8 @@ namespace CarBanPolicy
         internal const string KEY_UNLOCK = "CarBanPolicy_UnlockEverything";
         internal const string KEY_ROADSPD = "CarBanPolicy_RoadNoLimit";
         internal const string KEY_ROADSPD_VAL = "CarBanPolicy_RoadSpeed";
+        internal const string KEY_RANDCIT = "CarBanPolicy_RandomCitizens";
+        internal const string KEY_NOCITDEATH = "CarBanPolicy_NoCitizenDeath";
 
         internal static SavedBool BanPrivateCars;
         internal static SavedBool ShopJobs3;
@@ -68,6 +71,8 @@ namespace CarBanPolicy
         internal static SavedBool UnlockEverything;
         internal static SavedBool RoadNoLimit;
         internal static SavedInt RoadSpeed;
+        internal static SavedBool RandomCitizens;
+        internal static SavedBool NoCitizenDeath;
 
         private const int VALUE_MAX = 50000;
         private const float RADIUS_MAX = 2000f;
@@ -124,11 +129,13 @@ namespace CarBanPolicy
             UnlockEverything = new SavedBool(KEY_UNLOCK, Settings.gameSettingsFile, false, true);
             RoadNoLimit = new SavedBool(KEY_ROADSPD, Settings.gameSettingsFile, false, true);
             RoadSpeed = new SavedInt(KEY_ROADSPD_VAL, Settings.gameSettingsFile, 50, true);
+            RandomCitizens = new SavedBool(KEY_RANDCIT, Settings.gameSettingsFile, false, true);
+            NoCitizenDeath = new SavedBool(KEY_NOCITDEATH, Settings.gameSettingsFile, false, true);
         }
 
         public string Name
         {
-            get { return "城市禁车政策 v1.4"; }
+            get { return "城市禁车政策 v1.6"; }
         }
 
         public string Description
@@ -295,6 +302,19 @@ namespace CarBanPolicy
                 }
             });
 
+            UIHelperBase citizens = helper.AddGroup("⑲ 市民（接手 Lifecycle Rebalance 的部分功能）");
+            citizens.AddCheckbox("迁入/新生市民学历随机化（按年龄分布，够龄才可能高学历）", RandomCitizens.value, delegate(bool v)
+            {
+                RandomCitizens.value = v;
+                Debug.Log("[CarBanPolicy] 市民学历随机化 = " + v);
+            });
+            citizens.AddCheckbox("市民不死亡（拦截老死/病死，人口只增不减）", NoCitizenDeath.value, delegate(bool v)
+            {
+                NoCitizenDeath.value = v;
+                Debug.Log("[CarBanPolicy] 市民不死亡 = " + v);
+            });
+            citizens.AddGroup("说明：原模组的“改变上下班出行方式”没有搬——那部分和 TM:PE 冲突，会刷 NullReferenceException，正是上次日志爆掉的原因。");
+
             UIHelperBase thanks = helper.AddGroup("致谢 —— 本模组的思路与兼容性来自这些模组作者");
             thanks.AddGroup("Cities Harmony（boformer）：所有补丁的底座，没有它这些 mod 都跑不起来。");
             thanks.AddGroup("81 Tiles 2：81 格，以及「免水管 / 电力走道路」的思路来源。");
@@ -316,7 +336,7 @@ namespace CarBanPolicy
                 BanPrivateCars, ShopJobs3, IndustryCap3, OfficeEnabled, ResidentialEnabled,
                 MaxRadii, NoUtilities, NoGarbage, NoPollution, NoCrime, NoDeath,
                 BuildingAnarchy, VehicleNoCollision, NoFire, AutoBulldoze, UnlockEverything,
-                RoadNoLimit
+                RoadNoLimit, RandomCitizens, NoCitizenDeath
             };
             foreach (var b in all)
             {
@@ -485,14 +505,71 @@ namespace CarBanPolicy
                     Debug.LogWarning("[CarBanPolicy] 未找到 CarAI.DisableCollisionCheck。");
                 }
 
+                // 市民：学历随机化 + 不死亡
+                var createPost = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("CreateCitizenPostfix", BindingFlags.Static | BindingFlags.NonPublic));
+                var createCitizen = typeof(CitizenManager).GetMethod("CreateCitizen", flags, null,
+                    new Type[] { typeof(uint).MakeByRefType(), typeof(int), typeof(int), typeof(Randomizer).MakeByRefType() }, null);
+                if (createCitizen != null)
+                {
+                    harmony.Patch(createCitizen, null, createPost);
+                }
+                else
+                {
+                    Debug.LogWarning("[CarBanPolicy] 未找到 CitizenManager.CreateCitizen，学历随机化不可用。");
+                }
+
+                var diePre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("DiePrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                var die = typeof(ResidentAI).GetMethod("Die", flags);
+                if (die != null)
+                {
+                    harmony.Patch(die, diePre, null);
+                }
+                else
+                {
+                    Debug.LogWarning("[CarBanPolicy] 未找到 ResidentAI.Die，市民不死亡不可用。");
+                }
+
                 s_infoField = FindInfoField();
                 s_patched = true;
-                Debug.Log("[CarBanPolicy] v1.4 补丁已应用。");
+                Debug.Log("[CarBanPolicy] v1.6 补丁已应用。");
             }
             catch (Exception e)
             {
                 Debug.LogError("[CarBanPolicy] 打补丁失败: " + e);
             }
+        }
+
+        private static void CreateCitizenPostfix(CitizenManager __instance, ref uint citizen)
+        {
+            if (RandomCitizens == null || !RandomCitizens.value || __instance == null || citizen == 0)
+            {
+                return;
+            }
+            Citizen[] buf = __instance.m_citizens.m_buffer;
+            int idx = (int)citizen;
+            if (idx <= 0 || idx >= buf.Length)
+            {
+                return;
+            }
+            int age = buf[idx].Age;
+            int level;
+            if (age < 20)
+            {
+                level = 0;
+            }
+            else
+            {
+                int r = UnityEngine.Random.Range(0, 100);
+                level = r < 40 ? 0 : (r < 70 ? 1 : (r < 90 ? 2 : 3));
+            }
+            buf[idx].Education1 = level >= 1;
+            buf[idx].Education2 = level >= 2;
+            buf[idx].Education3 = level >= 3;
+        }
+
+        private static bool DiePrefix()
+        {
+            return !(NoCitizenDeath != null && NoCitizenDeath.value);
         }
 
         private static bool BuildingAnarchyPrefix(ref bool __result)
@@ -995,3 +1072,4 @@ namespace CarBanPolicy
         }
     }
 }
+
