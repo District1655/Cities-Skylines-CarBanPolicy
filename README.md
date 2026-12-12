@@ -66,6 +66,19 @@
 
 分类规则见 `CarBanPolicyMod.CategoryOf()`，按车辆 AI 类型名匹配，想细分直接改那里。
 
+## RICO Revisited 适配（v1.11）
+
+RICO 的建筑 AI 全是自己的子类，原版补丁对它们不生效，必须单独适配：
+
+| RICO 机制 | 我们的适配 |
+| --- | --- |
+| `GrowableResidentialAI.CalculateHomeCount`（住宅户数，UI 提示也调它） | 后缀直接覆盖返回值 → **UI 上的户数上限立即变化** |
+| `CitizenUnitUtils.EnsureCitizenUnits`（静态，单元创建） | 前缀改写 homeCount |
+| `CitizenUnitUtils.RecalculateCitizenUnits(prefab, preserveOccupied)` | 全城重算时 RICO 建筑走这个入口，尽量保留已入住居民 |
+| `GrowableCommercial/Industrial/Office/ExtractorAI.CalculateWorkplaceCount` | 后缀套用岗位规则（商店 3 人 / 工业上限 3 / 办公自定义） |
+
+其余 RICO 补丁（`CommonBuildingAIPatches` 不倒塌、`BuildingPatches` 无分区、`PrivateBuildingAIPatches` 不消失、`EconomyWrapperPatch` 收入）与我们的功能不冲突：水电/半径/容量等是字段级修改，RICO AI 继承同一批字段，照常生效；收入倍率在 `EconomyManager.AddResource` 入口拦截，位于 RICO 的 EconomyWrapper 之前，同样生效。
+
 ## 编译
 
 需要 Windows + 游戏本体（用来取 `Assembly-CSharp.dll` 等引用）。

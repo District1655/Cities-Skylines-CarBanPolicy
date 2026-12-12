@@ -802,6 +802,59 @@ namespace CarBanPolicy
                 }
                 Debug.Log("[CarBanPolicy] 无垃圾/无污染源头补丁挂钩 " + srcPatched + " 个方法。");
 
+                // RICO Revisited 适配：RICO 的建筑 AI 全是自己的子类（PloppableRICO.Growable*AI），
+                // 户数走自己的 CalculateHomeCount、单元重建走 CitizenUnitUtils，原版补丁对它们不生效。
+                try
+                {
+                    Type ricoResAI = null;
+                    foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+                    {
+                        ricoResAI = asm.GetType("PloppableRICO.GrowableResidentialAI");
+                        if (ricoResAI != null)
+                        {
+                            s_ricoUnits = asm.GetType("PloppableRICO.CitizenUnitUtils");
+                            var homePost = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("RicoHomeCountPostfix", BindingFlags.Static | BindingFlags.NonPublic));
+                            var ricoCalc = ricoResAI.GetMethod("CalculateHomeCount", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                            if (ricoCalc != null)
+                            {
+                                harmony.Patch(ricoCalc, null, homePost);
+                            }
+                            if (s_ricoUnits != null)
+                            {
+                                s_ricoRecalc = s_ricoUnits.GetMethod("RecalculateCitizenUnits", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+                                var ricoEnsure = s_ricoUnits.GetMethod("EnsureCitizenUnits", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+                                if (ricoEnsure != null)
+                                {
+                                    harmony.Patch(ricoEnsure, new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("RicoEnsureCitizenUnitsPrefix", BindingFlags.Static | BindingFlags.NonPublic)), null);
+                                }
+                            }
+                            int ricoWork = 0;
+                            var workPost = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("CalcWorkplacePostfix", BindingFlags.Static | BindingFlags.NonPublic));
+                            string[] workNames = { "GrowableCommercialAI", "GrowableIndustrialAI", "GrowableOfficeAI", "GrowableExtractorAI" };
+                            foreach (string wn in workNames)
+                            {
+                                Type wt = asm.GetType("PloppableRICO." + wn);
+                                if (wt == null)
+                                {
+                                    continue;
+                                }
+                                MethodInfo wm = wt.GetMethod("CalculateWorkplaceCount", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                                if (wm != null)
+                                {
+                                    harmony.Patch(wm, null, workPost);
+                                    ricoWork++;
+                                }
+                            }
+                            Debug.Log("[CarBanPolicy] RICO 适配完成：住宅户数后缀 + 单元重建 " + (s_ricoRecalc != null ? "已接入" : "未找到") + "，岗位补丁 " + ricoWork + " 个。");
+                            break;
+                        }
+                    }
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("[CarBanPolicy] RICO 适配跳过: " + e.Message);
+                }
+
                 s_infoField = FindInfoField();
                 s_patched = true;
                 Debug.Log("[CarBanPolicy] v1.10 补丁已应用。");
@@ -923,6 +976,14 @@ namespace CarBanPolicy
                         homeCount = rai.CalculateHomeCount((ItemClass.Level)buf[i].m_level, new Randomizer((uint)i), buf[i].Width, buf[i].Length);
                     }
                     ShrinkHomeUnits((ushort)i, buf, homeCount);
+                    if (s_ricoRecalc != null && ai.GetType().Namespace == "PloppableRICO")
+                    {
+                        // RICO 建筑走它自己的重建入口（内部会调 CalculateHomeCount，已被我们的后缀接管），
+                        // preserveOccupied=true 尽量保留已入住居民。
+                        s_ricoRecalc.Invoke(null, new object[] { info, true });
+                        touched++;
+                        continue;
+                    }
                     object[] args = new object[] { (ushort)i, buf[i], homeCount, 0, 0, 0, 0 };
                     ensure.Invoke(ai, args);
                     buf[i] = (Building)args[1];
@@ -1193,6 +1254,25 @@ namespace CarBanPolicy
             }
             s_diagLeft--;
             Debug.Log(string.Format("[CarBanPolicy] 采样 {0}: 岗位分布 {1}/{2}/{3}/{4}", service, a, b, c, d));
+        }
+
+        private static Type s_ricoUnits;
+        private static MethodInfo s_ricoRecalc;
+
+        /// <summary>RICO 住宅的 CalculateHomeCount 后缀：直接覆盖结果。
+        /// RICO 的 UI 提示、单元重建都调这个方法，所以改这里 UI 上的户数上限会立刻变。</summary>
+        private static void RicoHomeCountPostfix(ref int __result)
+        {
+            if (ResidentialEnabled != null && ResidentialEnabled.value)
+            {
+                __result = Mathf.Clamp(Households.value, 1, VALUE_MAX);
+            }
+        }
+
+        /// <summary>RICO 的 CitizenUnitUtils.EnsureCitizenUnits 是静态方法，第一个参数叫 instance。</summary>
+        private static void RicoEnsureCitizenUnitsPrefix(BuildingAI instance, ref int homeCount)
+        {
+            EnsureCitizenUnitsPrefix(instance, ref homeCount);
         }
 
         [HarmonyPriority(Priority.Last)]
