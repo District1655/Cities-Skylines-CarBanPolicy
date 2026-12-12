@@ -534,6 +534,17 @@ namespace CarBanPolicy
                 }
 
                 var ensure = typeof(BuildingAI).GetMethod("EnsureCitizenUnits", flags);
+                var createUnits = typeof(CitizenManager).GetMethod("CreateUnits", flags);
+                if (createUnits != null)
+                {
+                    var cuPre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("CreateUnitsPrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                    harmony.Patch(createUnits, cuPre, null);
+                    Debug.Log("[CarBanPolicy] 已挂钩 CitizenManager.CreateUnits（住宅户数最终生效点）。");
+                }
+                else
+                {
+                    Debug.LogWarning("[CarBanPolicy] 未找到 CitizenManager.CreateUnits。");
+                }
                 if (ensure != null)
                 {
                     var pre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("EnsureCitizenUnitsPrefix", BindingFlags.Static | BindingFlags.NonPublic));
@@ -873,6 +884,42 @@ namespace CarBanPolicy
             {
                 s_diagLeft--;
                 Debug.Log("[CarBanPolicy] 采样住宅: 户数设为 " + n);
+            }
+        }
+
+        /// <summary>真正落地的一刀：在 CitizenManager.CreateUnits 里把 homeCount 改成我们的值，
+        /// 不管上游是原版 CalculateHomeCount 还是 Realistic Population 算的，最后都按这个建户。</summary>
+        private static void CreateUnitsPrefix(ref int homeCount, ushort building)
+        {
+            if (ResidentialEnabled == null || !ResidentialEnabled.value || homeCount <= 0 || building == 0)
+            {
+                return;
+            }
+            BuildingManager bm = Singleton<BuildingManager>.instance;
+            if (bm == null)
+            {
+                return;
+            }
+            Building[] buf = bm.m_buildings.m_buffer;
+            if (building >= buf.Length)
+            {
+                return;
+            }
+            BuildingInfo info = buf[building].Info;
+            if (info == null || info.m_class == null || info.m_class.m_service != ItemClass.Service.Residential)
+            {
+                return;
+            }
+            int n = Mathf.Clamp(Households.value, 1, VALUE_MAX);
+            if (homeCount == n)
+            {
+                return;
+            }
+            homeCount = n;
+            if (s_diagLeft > 0)
+            {
+                s_diagLeft--;
+                Debug.Log("[CarBanPolicy] CreateUnits 户数改写为 " + n + "（建筑 " + building + "）");
             }
         }
 
