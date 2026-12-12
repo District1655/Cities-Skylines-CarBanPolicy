@@ -38,7 +38,7 @@
 - 建筑放置无碰撞（`BuildingAI.IgnoreBuildingCollision` 前缀）
 - 车辆无碰撞（`CarAI.DisableCollisionCheck` 前缀）
 - 覆盖范围最大化：学校 / 医院 / 警察 / 消防 / 殡葬 / 图书馆 / 维护 / 邮政，半径 2000
-- 加钱按钮：+10 万 / +100 万 / +10 亿（`EconomyManager.AddResource`），快捷键 **F2 加 100 万、F4 加 1000 万**；**F3 一键开关建筑无碰撞**（放码头/学校等需贴水贴路的建筑前先关）
+- 加钱按钮：+10 万 / +100 万 / +10 亿（`EconomyManager.AddResource`），快捷键 **F2 加 100 万、F4 加 1000 万**；**F3 一键开关建筑无碰撞**（放码头/学校等需贴水贴路的建筑前先关）。按快捷键时画面顶部弹 2.5 秒文字提示并播一声蜂鸣（加钱/开关音调不同）
 - **TM:PE 帧异常兜底**：给 `TrafficManager.Lifecycle.ThreadingExtension.OnBeforeSimulationFrame` 挂 Harmony finalizer，吞掉其自身偶发空引用，避免一帧报错中断整帧模拟（只警告一次）
 - **区域收入倍率**：住宅 / 商业 / 工业 / 办公 四类分别设百分比（100 = 原版，200 = 翻倍），只拦 6 参末端 `EconomyManager.AddResource(PublicIncome, ...)`（3/4/5 参重载内部都转调它，挂多了会重复放大），不动税率滑条、不触发高税抱怨
 - **住宅户数实时生效**：新建/升级走 `CitizenManager.CreateUnits` 前缀强制改写；改数值或开关时在模拟线程对全城已有住宅调用 `EnsureCitizenUnits` 重建居民单元，立即生效；关闭开关则按原版 `CalculateHomeCount` 恢复
