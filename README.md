@@ -28,8 +28,8 @@
 
 ### 城市无忧
 - 免水电排污：所有建筑水/电/排污消耗归零，不用水管、电线杆、排污管
-- 无垃圾：`m_garbageAccumulation` 归零
-- 无污染无噪音：建筑污染源 / 噪音源半径归零
+- 无垃圾：**源头归零**——前缀拦截所有 `BuildingAI` 子类的 `GetGarbageRate` / `GetGarbageAmount` 返回 0，垃圾永远不产生（不是"长了再清"）
+- 无污染无噪音：**源头归零**——拦截 `GetPollutionAccumulation`，建筑根本不往外吐污染/噪音
 - 无犯罪 / 无尸体：每 2 秒清扫建筑上的犯罪堆积、垃圾堆积、尸体与水电问题计时器
 - 无火灾：`m_fireHazard` 归零
 - 自动拆除：废弃 / 烧毁 / 倒塌 / 被淹 的建筑每 2 秒释放
@@ -38,7 +38,7 @@
 
 ### 建造与钱
 - 建筑放置无碰撞（`BuildingAI.IgnoreBuildingCollision` 前缀）
-- 车辆无碰撞（`CarAI.DisableCollisionCheck` 前缀）
+- 车辆无碰撞（`CarAI.DisableCollisionCheck` 返回 true = 关检测；`CarAI.CheckOverlap` 返回 **false** = 无重叠）。**注意**：`CheckOverlap` 若返回 true 会被理解成"前方有车"，所有车原地卡死不释放路径单元，最终把 262144 路径池吃满、全城无车——这是 v1.9 及之前的真实 bug，v1.10 已修。
 - 覆盖范围最大化：学校 / 医院 / 警察 / 消防 / 殡葬 / 图书馆 / 维护 / 邮政，半径 2000
 - 加钱按钮：+10 万 / +100 万 / +10 亿（`EconomyManager.AddResource`），快捷键 **F2 加 100 万、F4 加 1000 万**；**F3 一键开关建筑无碰撞**（放码头/学校等需贴水贴路的建筑前先关）。按快捷键时画面顶部弹 2.5 秒文字提示并播一声蜂鸣（加钱/开关音调不同）
 - **TM:PE 帧异常兜底**：给 `TrafficManager.Lifecycle.ThreadingExtension.OnBeforeSimulationFrame` 挂 Harmony finalizer，吞掉其自身偶发空引用，避免一帧报错中断整帧模拟（只警告一次）
@@ -87,7 +87,7 @@ pwsh -File .\build.ps1 -GameDir "D:\Steam\steamapps\common\Cities_Skylines"
 - 解锁 81 格要改游戏内部 5×5 → 9×9 网格，未实现，仍用 [81 Tiles 2](https://steamcommunity.com/sharedfiles/filedetails/?id=2862121823)。
 - 道路 / 管网放置无碰撞需要改 `NetTool` 内部逻辑，未实现，仍用 [Network Anarchy](https://steamcommunity.com/sharedfiles/filedetails/?id=2862881785)。
 - 油矿无限（资源格子在原生代码，无可写字段）、没钱也能建（`EconomyManager` 无 `CanAfford` 接口）未实现，仍用 Game Anarchy。
-- 车辆无碰撞的返回值语义（`DisableCollisionCheck` 返回 true = 关闭检测）为推断，若失效需翻转。
+- ~~车辆无碰撞的返回值语义（`DisableCollisionCheck` 返回 true = 关闭检测）为推断，若失效需翻转。~~ v1.10 已用反射核实签名并修正 `CheckOverlap` 语义。
 - 岗位 / 户数改动对已有建筑要等重建或升级才重算；其余开关即时生效。
 
 ## 致谢

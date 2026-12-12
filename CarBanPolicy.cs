@@ -626,8 +626,11 @@ namespace CarBanPolicy
                     harmony.Patch(infoIgnore, ignorePre, null);
                 }
 
-                // 车辆无碰撞（CarAI 里这两个都是 static 方法，一个是 void、一个返回 bool，分开挂）
+                // 车辆无碰撞。注意两个 bool 方法语义相反：
+                //   DisableCollisionCheck=true 表示"禁用检测"（无碰撞 → true）
+                //   CheckOverlap=true 表示"检测到重叠"（无碰撞 → false，否则车辆会全部卡死）
                 var collPre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("VehicleCollisionPrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                var noOverlapPre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("VehicleNoOverlapPrefix", BindingFlags.Static | BindingFlags.NonPublic));
                 var collSkip = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("VehicleSkipPrefix", BindingFlags.Static | BindingFlags.NonPublic));
                 var vehFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
                 int collCount = 0;
@@ -639,13 +642,20 @@ namespace CarBanPolicy
                     }
                     try
                     {
-                        if (cm.ReturnType == typeof(bool))
+                        if (cm.Name == "CheckOverlap")
                         {
-                            harmony.Patch(cm, collPre, null);
+                            if (cm.ReturnType == typeof(bool))
+                            {
+                                harmony.Patch(cm, noOverlapPre, null);
+                            }
+                            else
+                            {
+                                harmony.Patch(cm, collSkip, null);
+                            }
                         }
                         else
                         {
-                            harmony.Patch(cm, collSkip, null);
+                            harmony.Patch(cm, collPre, null);
                         }
                         collCount++;
                     }
@@ -654,7 +664,7 @@ namespace CarBanPolicy
                         Debug.LogWarning("[CarBanPolicy] 挂 " + cm.Name + " 失败: " + e.Message);
                     }
                 }
-                Debug.Log("[CarBanPolicy] 车辆无碰撞补丁挂钩 " + collCount + " 个方法。");
+                Debug.Log("[CarBanPolicy] 车辆无碰撞补丁挂钩 " + collCount + " 个方法（CheckOverlap 返回 false=无重叠）。");
 
                 // 市民：学历随机化 + 不死亡
                 var createPost = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("CreateCitizenPostfix", BindingFlags.Static | BindingFlags.NonPublic));
@@ -760,9 +770,41 @@ namespace CarBanPolicy
                 }
                 Debug.Log("[CarBanPolicy] 需求常满补丁挂钩 " + demandPatched + " 个方法（应为 3）。");
 
+                // 无垃圾 / 无污染：挂到所有 BuildingAI 子类的产生源方法上，从根上不产生。
+                int srcPatched = 0;
+                var garbagePre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("ZeroGarbagePrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                var pollPre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("ZeroPollutionPrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                foreach (Type bt in typeof(BuildingAI).Assembly.GetTypes())
+                {
+                    if (bt == null || !typeof(BuildingAI).IsAssignableFrom(bt))
+                    {
+                        continue;
+                    }
+                    foreach (MethodInfo sm in bt.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                    {
+                        try
+                        {
+                            if ((sm.Name == "GetGarbageRate" || sm.Name == "GetGarbageAmount") && sm.ReturnType == typeof(int))
+                            {
+                                harmony.Patch(sm, garbagePre, null);
+                                srcPatched++;
+                            }
+                            else if (sm.Name == "GetPollutionAccumulation" && sm.ReturnType == typeof(void))
+                            {
+                                harmony.Patch(sm, pollPre, null);
+                                srcPatched++;
+                            }
+                        }
+                        catch
+                        {
+                        }
+                    }
+                }
+                Debug.Log("[CarBanPolicy] 无垃圾/无污染源头补丁挂钩 " + srcPatched + " 个方法。");
+
                 s_infoField = FindInfoField();
                 s_patched = true;
-                Debug.Log("[CarBanPolicy] v1.9 补丁已应用。");
+                Debug.Log("[CarBanPolicy] v1.10 补丁已应用。");
             }
             catch (Exception e)
             {
@@ -880,6 +922,7 @@ namespace CarBanPolicy
                         }
                         homeCount = rai.CalculateHomeCount((ItemClass.Level)buf[i].m_level, new Randomizer((uint)i), buf[i].Width, buf[i].Length);
                     }
+                    ShrinkHomeUnits((ushort)i, buf, homeCount);
                     object[] args = new object[] { (ushort)i, buf[i], homeCount, 0, 0, 0, 0 };
                     ensure.Invoke(ai, args);
                     buf[i] = (Building)args[1];
@@ -890,6 +933,85 @@ namespace CarBanPolicy
             catch (Exception e)
             {
                 Debug.LogError("[CarBanPolicy] 住宅户数重算失败: " + e);
+            }
+        }
+
+        /// <summary>原版 EnsureCitizenUnits 只补不减；这里补上"拆减"半边：
+        /// 把该住宅的 Home 单元收缩到目标数，优先释放空置单元，不够再释放有人住的（住户搬走/离开城市）。</summary>
+        private static void ShrinkHomeUnits(ushort buildingID, Building[] buf, int target)
+        {
+            try
+            {
+                if (target < 0)
+                {
+                    return;
+                }
+                CitizenManager cm = Singleton<CitizenManager>.instance;
+                CitizenUnit[] ubuf = cm.m_units.m_buffer;
+                List<uint> empty = new List<uint>();
+                List<uint> occupied = new List<uint>();
+                uint cur = buf[buildingID].m_citizenUnits;
+                while (cur != 0u)
+                {
+                    CitizenUnit u = ubuf[cur];
+                    if ((u.m_flags & CitizenUnit.Flags.Home) != 0)
+                    {
+                        bool has = u.m_citizen0 != 0u || u.m_citizen1 != 0u || u.m_citizen2 != 0u
+                            || u.m_citizen3 != 0u || u.m_citizen4 != 0u;
+                        if (has)
+                        {
+                            occupied.Add(cur);
+                        }
+                        else
+                        {
+                            empty.Add(cur);
+                        }
+                    }
+                    cur = u.m_nextUnit;
+                }
+                int surplus = empty.Count + occupied.Count - target;
+                if (surplus <= 0)
+                {
+                    return;
+                }
+                List<uint> toRelease = new List<uint>();
+                for (int k = 0; k < empty.Count && surplus > 0; k++, surplus--)
+                {
+                    toRelease.Add(empty[k]);
+                }
+                for (int k = 0; k < occupied.Count && surplus > 0; k++, surplus--)
+                {
+                    toRelease.Add(occupied[k]);
+                }
+                uint prevId = 0u;
+                uint walk = buf[buildingID].m_citizenUnits;
+                while (walk != 0u && toRelease.Count > 0)
+                {
+                    uint next = ubuf[walk].m_nextUnit;
+                    if (toRelease.Contains(walk))
+                    {
+                        toRelease.Remove(walk);
+                        if (prevId == 0u)
+                        {
+                            buf[buildingID].m_citizenUnits = next;
+                        }
+                        else
+                        {
+                            ubuf[prevId].m_nextUnit = next;
+                        }
+                        ubuf[walk].m_nextUnit = 0u;
+                        cm.ReleaseUnits(walk);
+                    }
+                    else
+                    {
+                        prevId = walk;
+                    }
+                    walk = next;
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[CarBanPolicy] 收缩住宅单元失败（跳过该楼）: " + e.Message);
             }
         }
 
@@ -931,6 +1053,30 @@ namespace CarBanPolicy
             return true;
         }
 
+        /// <summary>无垃圾：直接从产生源头归零（GetGarbageRate / GetGarbageAmount），垃圾永远不产生，
+        /// 不再是"长了再清"的刷子式做法。</summary>
+        private static bool ZeroGarbagePrefix(ref int __result)
+        {
+            if (NoGarbage != null && NoGarbage.value)
+            {
+                __result = 0;
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>无污染无噪音：源头归零，建筑根本不往外吐污染/噪音。</summary>
+        private static bool ZeroPollutionPrefix(ref int ground, ref int noise)
+        {
+            if (NoPollution != null && NoPollution.value)
+            {
+                ground = 0;
+                noise = 0;
+                return false;
+            }
+            return true;
+        }
+
         private static bool BuildingAnarchyPrefix(ref bool __result)
         {
             if (BuildingAnarchy != null && BuildingAnarchy.value)
@@ -946,11 +1092,24 @@ namespace CarBanPolicy
             return !(VehicleNoCollision != null && VehicleNoCollision.value);
         }
 
+        /// <summary>DisableCollisionCheck 返回 true = 关掉碰撞检测，所以无碰撞时要给 true。</summary>
         private static bool VehicleCollisionPrefix(ref bool __result)
         {
             if (VehicleNoCollision != null && VehicleNoCollision.value)
             {
                 __result = true;
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>CheckOverlap 返回 true = 前方有重叠(有车) → 车会停下等待。
+        /// 无碰撞时必须给 false，否则全城车辆都以为被挡住、原地卡死，路径单元只借不还，把 262144 池子吃满。</summary>
+        private static bool VehicleNoOverlapPrefix(ref bool __result)
+        {
+            if (VehicleNoCollision != null && VehicleNoCollision.value)
+            {
+                __result = false;
                 return false;
             }
             return true;
