@@ -37,6 +37,8 @@ namespace CarBanPolicy
         internal const string KEY_NOFIRE = "CarBanPolicy_NoFire";
         internal const string KEY_AUTOBULL = "CarBanPolicy_AutoBulldoze";
         internal const string KEY_UNLOCK = "CarBanPolicy_UnlockEverything";
+        internal const string KEY_ROADSPD = "CarBanPolicy_RoadNoLimit";
+        internal const string KEY_ROADSPD_VAL = "CarBanPolicy_RoadSpeed";
 
         internal static SavedBool BanPrivateCars;
         internal static SavedBool ShopJobs3;
@@ -64,6 +66,8 @@ namespace CarBanPolicy
         internal static SavedBool NoFire;
         internal static SavedBool AutoBulldoze;
         internal static SavedBool UnlockEverything;
+        internal static SavedBool RoadNoLimit;
+        internal static SavedInt RoadSpeed;
 
         private const int VALUE_MAX = 50000;
         private const float RADIUS_MAX = 2000f;
@@ -118,6 +122,8 @@ namespace CarBanPolicy
             NoFire = new SavedBool(KEY_NOFIRE, Settings.gameSettingsFile, false, true);
             AutoBulldoze = new SavedBool(KEY_AUTOBULL, Settings.gameSettingsFile, false, true);
             UnlockEverything = new SavedBool(KEY_UNLOCK, Settings.gameSettingsFile, false, true);
+            RoadNoLimit = new SavedBool(KEY_ROADSPD, Settings.gameSettingsFile, false, true);
+            RoadSpeed = new SavedInt(KEY_ROADSPD_VAL, Settings.gameSettingsFile, 50, true);
         }
 
         public string Name
@@ -271,6 +277,24 @@ namespace CarBanPolicy
                 }
             });
 
+            UIHelperBase roadspd = helper.AddGroup("⑱ 道路不限速");
+            roadspd.AddCheckbox("所有道路不限速（改所有道路预制体的车道限速）", RoadNoLimit.value, delegate(bool v)
+            {
+                RoadNoLimit.value = v;
+                ReapplyAll();
+            });
+            roadspd.AddTextfield("限速值（1.0 ≈ 50km/h，填 5.0 约 250km/h；请先关掉 TM:PE 的限速功能）",
+                (RoadSpeed.value / 10f).ToString("0.0"), delegate(string s)
+            {
+                double d;
+                if (double.TryParse(s, out d))
+                {
+                    d = Math.Max(0.5, Math.Min(20.0, d));
+                    RoadSpeed.value = (int)Math.Round(d * 10.0);
+                    ReapplyAll();
+                }
+            });
+
             UIHelperBase thanks = helper.AddGroup("致谢 —— 本模组的思路与兼容性来自这些模组作者");
             thanks.AddGroup("Cities Harmony（boformer）：所有补丁的底座，没有它这些 mod 都跑不起来。");
             thanks.AddGroup("81 Tiles 2：81 格，以及「免水管 / 电力走道路」的思路来源。");
@@ -291,7 +315,8 @@ namespace CarBanPolicy
             {
                 BanPrivateCars, ShopJobs3, IndustryCap3, OfficeEnabled, ResidentialEnabled,
                 MaxRadii, NoUtilities, NoGarbage, NoPollution, NoCrime, NoDeath,
-                BuildingAnarchy, VehicleNoCollision, NoFire, AutoBulldoze, UnlockEverything
+                BuildingAnarchy, VehicleNoCollision, NoFire, AutoBulldoze, UnlockEverything,
+                RoadNoLimit
             };
             foreach (var b in all)
             {
@@ -663,6 +688,31 @@ namespace CarBanPolicy
                     touched++;
                 }
 
+                // 道路不限速：改每条车道的 m_speedLimit 与平均车道速
+                int rTotal = 0;
+                if (On(RoadNoLimit) && RoadSpeed != null)
+                {
+                    float roadSpeed = Mathf.Clamp(RoadSpeed.value / 10f, 0.5f, 20f);
+                    int nTotal = PrefabCollection<NetInfo>.LoadedCount();
+                    for (uint i = 0; i < (uint)nTotal; i++)
+                    {
+                        NetInfo ninfo = PrefabCollection<NetInfo>.GetLoaded(i);
+                        if (ninfo == null || ninfo.m_lanes == null)
+                        {
+                            continue;
+                        }
+                        for (int k = 0; k < ninfo.m_lanes.Length; k++)
+                        {
+                            if (ninfo.m_lanes[k] != null)
+                            {
+                                SetNum(ninfo.m_lanes[k], "m_speedLimit", roadSpeed);
+                            }
+                        }
+                        SetNum(ninfo, "m_averageVehicleLaneSpeed", roadSpeed);
+                        rTotal++;
+                    }
+                }
+
                 int vTotal = PrefabCollection<VehicleInfo>.LoadedCount();
                 for (uint i = 0; i < (uint)vTotal; i++)
                 {
@@ -683,7 +733,8 @@ namespace CarBanPolicy
                 }
 
                 Debug.Log("[CarBanPolicy] 已应用数值规则到 " + touched + " 个建筑预制体、"
-                    + vTotal + " 个车辆预制体。");
+                    + vTotal + " 个车辆预制体、"
+                    + rTotal + " 个道路预制体。");
             }
             catch (Exception e)
             {

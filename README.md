@@ -41,6 +41,7 @@
 - 加钱按钮：+10 万 / +100 万 / +10 亿（`EconomyManager.AddResource`）
 - 一键全部开启 / 一键全部关闭
 - 解锁全部里程碑 / 独特建筑 / 渔业 / 酒店
+- **所有道路不限速**：改每个道路预制体所有车道的 `NetInfo.Lane.m_speedLimit` 与 `m_averageVehicleLaneSpeed`，数值可调（1.0 ≈ 50km/h，默认 5.0）
 
 ### 车速（按车辆大类，可填小数）
 - 私家车（含出租车）
