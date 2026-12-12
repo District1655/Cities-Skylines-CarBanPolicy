@@ -15,7 +15,7 @@
 - 办公每栋岗位数自定义（1–50000）
 - 住宅每栋户数自定义（1–50000）
 
-与 Realistic Population Revisited 共存时，本模组接管岗位与户数的最终值（Harmony `Priority.Last`）。
+Realistic Population Revisited 会接管 `EnsureCitizenUnits` 并导致本模组入口空转；当前本机已禁用 RealPop2，住宅户数由本模组及 RICO 适配逻辑接管，不要视为已自动兼容。
 
 ### 容量
 | 项 | 实现 |
@@ -99,9 +99,9 @@ pwsh -File .\build.ps1 -GameDir "D:\Steam\steamapps\common\Cities_Skylines"
 
 - 解锁 81 格要改游戏内部 5×5 → 9×9 网格，未实现，仍用 [81 Tiles 2](https://steamcommunity.com/sharedfiles/filedetails/?id=2862121823)。
 - 道路 / 管网放置无碰撞需要改 `NetTool` 内部逻辑，未实现，仍用 [Network Anarchy](https://steamcommunity.com/sharedfiles/filedetails/?id=2862881785)。
-- 油矿无限（资源格子在原生代码，无可写字段）、没钱也能建（`EconomyManager` 无 `CanAfford` 接口）未实现，仍用 Game Anarchy。
+- 油矿无限（资源格子在原生代码，无可写字段）、没钱也能建（`EconomyManager` 无 `CanAfford` 接口）未实现；本机 Game Anarchy 已禁用，需要这两项时再单独启用。
 - ~~车辆无碰撞的返回值语义（`DisableCollisionCheck` 返回 true = 关闭检测）为推断，若失效需翻转。~~ v1.10 已用反射核实签名并修正 `CheckOverlap` 语义。
-- 岗位 / 户数改动对已有建筑要等重建或升级才重算；其余开关即时生效。
+- 岗位 / 户数改动会触发已有建筑重算；RICO 住宅走 RICO 自己的重建入口，UI 户数上限随 `CalculateHomeCount` 后缀即时更新。
 
 ## 致谢
 

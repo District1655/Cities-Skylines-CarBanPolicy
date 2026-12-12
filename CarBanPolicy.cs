@@ -857,7 +857,7 @@ namespace CarBanPolicy
 
                 s_infoField = FindInfoField();
                 s_patched = true;
-                Debug.Log("[CarBanPolicy] v1.10 补丁已应用。");
+                Debug.Log("[CarBanPolicy] v1.11 补丁已应用。");
             }
             catch (Exception e)
             {
