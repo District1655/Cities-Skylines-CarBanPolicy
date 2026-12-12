@@ -39,7 +39,8 @@
 - 车辆无碰撞（`CarAI.DisableCollisionCheck` 前缀）
 - 覆盖范围最大化：学校 / 医院 / 警察 / 消防 / 殡葬 / 图书馆 / 维护 / 邮政，半径 2000
 - 加钱按钮：+10 万 / +100 万 / +10 亿（`EconomyManager.AddResource`），另有快捷键 **F2 加 100 万、F3 加 1000 万**
-- **区域收入倍率**：住宅 / 商业 / 工业 / 办公 四类分别设百分比（100 = 原版，200 = 翻倍），拦 `EconomyManager.AddResource(PublicIncome, ...)` 放大实收税金，不动税率滑条、不触发高税抱怨
+- **区域收入倍率**：住宅 / 商业 / 工业 / 办公 四类分别设百分比（100 = 原版，200 = 翻倍），只拦 6 参末端 `EconomyManager.AddResource(PublicIncome, ...)`（3/4/5 参重载内部都转调它，挂多了会重复放大），不动税率滑条、不触发高税抱怨
+- **住宅户数实时生效**：新建/升级走 `CitizenManager.CreateUnits` 前缀强制改写；改数值或开关时在模拟线程对全城已有住宅调用 `EnsureCitizenUnits` 重建居民单元，立即生效；关闭开关则按原版 `CalculateHomeCount` 恢复
 - 一键全部开启 / 一键全部关闭
 - 解锁全部里程碑 / 独特建筑 / 渔业 / 酒店
 - **所有道路不限速**：改每个道路预制体所有车道的 `NetInfo.Lane.m_speedLimit` 与 `m_averageVehicleLaneSpeed`，数值可调（1.0 ≈ 50km/h，默认 5.0）

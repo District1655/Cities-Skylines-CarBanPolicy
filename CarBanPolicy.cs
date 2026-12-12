@@ -199,14 +199,19 @@ namespace CarBanPolicy
                     Debug.Log("[CarBanPolicy] 办公岗位 = " + OfficeJobs.value);
                 }
             });
-            jobs.AddCheckbox("住宅户数使用自定义值", ResidentialEnabled.value, delegate(bool v) { ResidentialEnabled.value = v; });
-            jobs.AddTextfield("住宅每栋户数（1-50000）", Households.value.ToString(), delegate(string s)
+            jobs.AddCheckbox("住宅户数使用自定义值（改动立即作用于全城已有住宅）", ResidentialEnabled.value, delegate(bool v)
+            {
+                ResidentialEnabled.value = v;
+                s_householdsDirty = true;
+            });
+            jobs.AddTextfield("住宅每栋户数（1-50000，改完全城立即重算）", Households.value.ToString(), delegate(string s)
             {
                 int n;
                 if (int.TryParse(s, out n))
                 {
                     Households.value = Mathf.Clamp(n, 1, VALUE_MAX);
-                    Debug.Log("[CarBanPolicy] 住宅户数 = " + Households.value);
+                    s_householdsDirty = true;
+                    Debug.Log("[CarBanPolicy] 住宅户数 = " + Households.value + "，已排队全城重算。");
                 }
             });
 
@@ -409,10 +414,12 @@ namespace CarBanPolicy
                 }
             }
             ReapplyAll();
+            s_householdsDirty = true;
             Debug.Log("[CarBanPolicy] 一键" + (v ? "开启功能" : "关闭功能") + "完成（重开设置页可看到勾选状态）。");
         }
 
         internal static bool s_unlockPending;
+        internal static bool s_householdsDirty;
 
         internal static void DoUnlockAll()
         {
@@ -629,8 +636,7 @@ namespace CarBanPolicy
                     }
                 }
 
-                // 区域收入倍率：拦 EconomyManager.AddResource 里带区域信息的税金入账
-                var taxItemPre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("TaxIncomeItemPrefix", BindingFlags.Static | BindingFlags.NonPublic));
+                // 区域收入倍率：只挂 6 参的末端 AddResource——3/4/5 参重载内部都转调它，挂多了会重复放大
                 var taxSvcPre = new HarmonyMethod(typeof(CarBanPolicyMod).GetMethod("TaxIncomeServicePrefix", BindingFlags.Static | BindingFlags.NonPublic));
                 int taxHooks = 0;
                 foreach (var am in typeof(EconomyManager).GetMethods(vehFlags))
@@ -640,25 +646,21 @@ namespace CarBanPolicy
                         continue;
                     }
                     var ps = am.GetParameters();
+                    if (ps.Length != 6 || !Array.Exists(ps, p => p.ParameterType == typeof(ItemClass.Service)))
+                    {
+                        continue;
+                    }
                     try
                     {
-                        if (Array.Exists(ps, p => p.ParameterType == typeof(ItemClass.Service)))
-                        {
-                            harmony.Patch(am, taxSvcPre, null);
-                            taxHooks++;
-                        }
-                        else if (Array.Exists(ps, p => p.ParameterType == typeof(ItemClass)))
-                        {
-                            harmony.Patch(am, taxItemPre, null);
-                            taxHooks++;
-                        }
+                        harmony.Patch(am, taxSvcPre, null);
+                        taxHooks++;
                     }
                     catch (Exception e)
                     {
                         Debug.LogWarning("[CarBanPolicy] 挂 AddResource 失败: " + e.Message);
                     }
                 }
-                Debug.Log("[CarBanPolicy] 收入倍率补丁挂钩 " + taxHooks + " 个方法。");
+                Debug.Log("[CarBanPolicy] 收入倍率补丁挂钩 " + taxHooks + " 个方法（应为 1）。");
 
                 s_infoField = FindInfoField();
                 s_patched = true;
@@ -734,18 +736,63 @@ namespace CarBanPolicy
             }
         }
 
-        private static void TaxIncomeItemPrefix(EconomyManager.Resource resource, ref int amount, ItemClass itemClass)
+        /// <summary>在模拟线程上执行：对全城已有住宅立即重建居民单元，户数实时生效（关掉开关则恢复原版算法值）。</summary>
+        internal static void RebuildResidentialUnits()
         {
-            if (resource != EconomyManager.Resource.PublicIncome || amount <= 0 || itemClass == null)
+            try
             {
-                return;
+                BuildingManager bm = Singleton<BuildingManager>.instance;
+                if (bm == null)
+                {
+                    return;
+                }
+                bool custom = ResidentialEnabled != null && ResidentialEnabled.value;
+                int n = custom ? Mathf.Clamp(Households.value, 1, VALUE_MAX) : 0;
+                MethodInfo ensure = typeof(BuildingAI).GetMethod("EnsureCitizenUnits", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                if (ensure == null)
+                {
+                    Debug.LogWarning("[CarBanPolicy] 未找到 EnsureCitizenUnits，无法重算。");
+                    return;
+                }
+                Building[] buf = bm.m_buildings.m_buffer;
+                int touched = 0;
+                for (int i = 0; i < buf.Length; i++)
+                {
+                    if ((buf[i].m_flags & Building.Flags.Created) == Building.Flags.None)
+                    {
+                        continue;
+                    }
+                    BuildingInfo info = buf[i].Info;
+                    if (info == null || info.m_class == null || info.m_class.m_service != ItemClass.Service.Residential)
+                    {
+                        continue;
+                    }
+                    BuildingAI ai = info.m_buildingAI;
+                    if (ai == null)
+                    {
+                        continue;
+                    }
+                    int homeCount = n;
+                    if (!custom)
+                    {
+                        ResidentialBuildingAI rai = ai as ResidentialBuildingAI;
+                        if (rai == null)
+                        {
+                            continue;
+                        }
+                        homeCount = rai.CalculateHomeCount((ItemClass.Level)buf[i].m_level, new Randomizer((uint)i), buf[i].Width, buf[i].Length);
+                    }
+                    object[] args = new object[] { (ushort)i, buf[i], homeCount, 0, 0, 0, 0 };
+                    ensure.Invoke(ai, args);
+                    buf[i] = (Building)args[1];
+                    touched++;
+                }
+                Debug.Log("[CarBanPolicy] 住宅户数全城重算完成：处理 " + touched + " 栋，模式=" + (custom ? ("自定义 " + n + " 户") : "恢复原版算法"));
             }
-            int pct = PercentOf(itemClass.m_service);
-            if (pct == 100)
+            catch (Exception e)
             {
-                return;
+                Debug.LogError("[CarBanPolicy] 住宅户数重算失败: " + e);
             }
-            amount = (int)((long)amount * pct / 100L);
         }
 
         private static void TaxIncomeServicePrefix(EconomyManager.Resource resource, ref int amount, ItemClass.Service service)
@@ -1215,6 +1262,11 @@ namespace CarBanPolicy
             {
                 CarBanPolicyMod.AddMoney(10000000);
             }
+            if (CarBanPolicyMod.s_householdsDirty && Singleton<SimulationManager>.exists)
+            {
+                CarBanPolicyMod.s_householdsDirty = false;
+                Singleton<SimulationManager>.instance.AddAction(CarBanPolicyMod.RebuildResidentialUnits);
+            }
             if (CarBanPolicyMod.s_unlockPending)
             {
                 CarBanPolicyMod.s_unlockPending = false;
@@ -1293,6 +1345,7 @@ namespace CarBanPolicy
         {
             CarBanPolicyMod.TryPatch();
             CarBanPolicyMod.ReapplyAll();
+            CarBanPolicyMod.s_householdsDirty = true;
             if (CarBanPolicyMod.UnlockEverything != null && CarBanPolicyMod.UnlockEverything.value)
             {
                 CarBanPolicyMod.DoUnlockAll();
