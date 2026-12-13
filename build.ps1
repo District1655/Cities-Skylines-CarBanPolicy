@@ -1,4 +1,4 @@
-# CarBanPolicy 一键编译 + 部署
+﻿# CarBanPolicy 一键编译 + 部署
 # 用法：
 #   pwsh -File .\build.ps1
 #   pwsh -File .\build.ps1 -GameDir "D:\Steam\steamapps\common\Cities_Skylines"
@@ -37,7 +37,7 @@ if (-not $harmony -or -not (Test-Path $harmony)) {
 $out = Join-Path $here 'CarBanPolicy.dll'
 
 # 用游戏自带的 .NET 3.5 配置文件引用，保证产物能在 Unity/Mono 下加载
-& $csc /nologo /noconfig /nostdlib+ /target:library /optimize+ /out:"$out" `
+& $csc /nologo /noconfig /nostdlib+ /target:library /optimize+ /codepage:65001 /out:"$out" `
     /reference:"$managed\mscorlib.dll" `
     /reference:"$managed\System.dll" `
     /reference:"$managed\System.Core.dll" `
@@ -46,7 +46,7 @@ $out = Join-Path $here 'CarBanPolicy.dll'
     /reference:"$managed\UnityEngine.dll" `
     /reference:"$managed\ColossalManaged.dll" `
     /reference:"$harmony" `
-    (Join-Path $here 'CarBanPolicy.cs')
+    (Get-ChildItem -LiteralPath $here -Filter '*.cs' -File | Sort-Object Name | ForEach-Object { $_.FullName })
 
 if ($LASTEXITCODE -ne 0) { throw "编译失败，退出码 $LASTEXITCODE" }
 
