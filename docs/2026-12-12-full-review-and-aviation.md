@@ -12,7 +12,7 @@
 
 | 项 | 实际值 / 建议 |
 | --- | --- |
-| 项目 | `D:\trae\Cities-Skylines-CarBanPolicy` |
+| 项目 | `D:\trae\projects\Cities-Skylines-CarBanPolicy` |
 | 游戏 | `D:\Program Files\Steam\steamapps\common\Cities_Skylines` |
 | 日志 | `D:\Program Files\Steam\steamapps\common\Cities_Skylines\Cities_Data\output_log.txt` |
 | 本地 MOD | `%LOCALAPPDATA%\Colossal Order\Cities_Skylines\Addons\Mods\CarBanPolicy` |

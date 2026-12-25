@@ -4,7 +4,7 @@
 
 这是《城市：天际线》1.21.2-f5 的自建整合模组。目标不是做订阅模组索引或启动器，而是把需要的功能**真实实现到一个可长期自维护的模组里**，统一设置页、独立开关、局内动态生效。
 
-- 唯一权威源码：`D:\trae\Cities-Skylines-CarBanPolicy\CarBanPolicy.cs`
+- 唯一权威源码：`D:\trae\projects\Cities-Skylines-CarBanPolicy\CarBanPolicy.cs`
 - 构建脚本：同目录 `build.ps1`
 - 功能与兼容性说明：同目录 `README.md`
 - GitHub：`https://github.com/District1655/Cities-Skylines-CarBanPolicy`（public / main）
